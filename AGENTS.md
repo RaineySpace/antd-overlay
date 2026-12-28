@@ -28,7 +28,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 1. **`src/AntdOverlayContext.tsx`** — `AntdOverlayProvider` 在内部维护 `holders: ReactNode[]`，先渲染 children，再统一渲染已注册的 holders。唯一的内部 Context 只提供稳定的 `addHolder` / `removeHolder` 和默认 Modal/Drawer/Tour 配置，不包含 holders。内部 `useAntdOverlayContext()` 在 Provider 外返回 `null`，全局 Hook 据此抛出 `PROVIDER_REQUIRED` 错误。Context 及其辅助 Hook 仅供内部使用，不从包入口导出。
 
-2. **`src/useOverlay.tsx`** — 内部 `useOverlayState` 是局部与全局 Hook 共用的状态机；全局 Hook 仅在 `renderEnable=true` 时注册 holder。两个相互独立的状态位：`open`（驱动显隐动画）与 `renderEnable`（组件是否挂载）。`animation: true` 时关闭流程为先把 `open=false`，等适配器回调 `onAnimationEnd` 后再卸载；`animation: false` 时直接卸载。该 Hook 与具体 UI 组件解耦，依赖 `propsAdapter(props, state)` 把内部状态桥接到实际组件 API。`wrapCustomOk`（已导出的辅助函数）实现“仅成功时关闭”的语义：同步 return → 关闭；Promise resolve → resolve 后关闭；throw / reject → 保持打开并将错误透传。
+2. **`src/useOverlay.tsx` / `src/globalOpener.ts`** — 局部 Hook 使用 `useOverlayState`，分别维护 `open` 和 `renderEnable`。全局 Hook 使用 `useGlobalOpener` 保留稳定入口和最近提交的配置，打开时才通过 `createGlobalOverlay` 创建独立实例并向 Provider 注册 holder。全局实例用 `open` 驱动显隐，以是否保留本次 props 表示挂载状态。关闭动画期间保留 props 和 holder，收到 `onAnimationEnd` 后释放。`animation: false` 时直接卸载。两条路径复用选项解析和 `propsAdapter(props, state)`。`wrapCustomOk` 在同步成功或 Promise resolve 后关闭，throw / reject 时保持打开并透传错误。
 
 3. **`src/useModal.tsx` / `src/useDrawer.tsx`** — 在 `useOverlay` 上的薄封装，固化对应的 `propsAdapter`：
    - Modal 适配器把 `afterClose` → `onAnimationEnd`。

@@ -21,13 +21,17 @@ import {
   splitGlobalInput,
   useGlobalOpener,
 } from './globalOpener';
-import { CustomDrawerProps, UseDrawerOptions, createDrawerPropsAdapter } from './useDrawer';
-import { UseOverlayOptions } from './useOverlay';
+import {
+  CustomDrawerProps,
+  UseDrawerOptions,
+  createDrawerPropsAdapter,
+  drawerPreset,
+} from './useDrawer';
 import {
   PromiseOverlayOpener,
   rejectOpen,
   UsePromiseOverlayOptions,
-  useGlobalPromiseOverlayBase,
+  createGlobalPromiseOverlay,
   usePromiseOverlay,
 } from './usePromiseOverlay';
 
@@ -66,18 +70,13 @@ export function useGlobalPromiseDrawer<
   DrawerComponent: React.FC<T>,
   ...input: GlobalInput<UsePromiseDrawerOptions<T>, Creator>
 ): GlobalOpener<Creator, PromiseOverlayOpener<T>> {
-  const { options, createProps } = splitGlobalInput(input);
-  const context = useAntdOverlayContext();
-  const propsAdapter = useMemo(
-    () => createDrawerPropsAdapter<T>(context?.defaultDrawerProps),
-    [context?.defaultDrawerProps],
+  return useGlobalOpener(
+    DrawerComponent,
+    splitGlobalInput(input),
+    createGlobalPromiseOverlay,
+    drawerPreset,
+    rejectOpen,
   );
-  const open = useGlobalPromiseOverlayBase(DrawerComponent, {
-    ...options,
-    keyPrefix: 'use-drawer',
-    propsAdapter,
-  } as UseOverlayOptions<T>);
-  return useGlobalOpener(open, createProps, rejectOpen);
 }
 
 /**

@@ -15,13 +15,21 @@
 
 import React, { useEffect, useMemo, useRef } from 'react';
 
-import { GlobalInput, GlobalOpener, OptionalCreator, useGlobalOpener } from './globalOpener';
+import {
+  GlobalInput,
+  GlobalOpener,
+  GlobalInstance,
+  GlobalOwner,
+  OptionalCreator,
+  useGlobalOpener,
+} from './globalOpener';
 import {
   CustomOverlayProps,
   InternalOverlayProps,
+  PropsAdapter,
   UseOverlayOptions,
   resolveOverlayOptions,
-  useGlobalOverlayBase,
+  createGlobalOverlay,
   useOverlay,
   wrapCustomOk,
 } from './useOverlay';
@@ -58,17 +66,6 @@ export type UsePromiseOverlayOptions<T extends CustomOverlayProps> = UseOverlayO
 
 /** @internal 将创建属性时的异常交给本次调用方，保留上次打开的 Promise。 */
 export const rejectOpen = (error: unknown) => Promise.reject(error);
-
-/**
- * @internal propsAdapter 的函数签名
- *
- * 与 UseOverlayOptions<T>['propsAdapter'] 等价，但避免在泛型 T 上做属性查找时
- * TS 把 T 自身可能定义的同名字段视作约束（导致类型不兼容报错）。
- */
-type PropsAdapterFn<T extends CustomOverlayProps> = (
-  props: InternalOverlayProps<T> | undefined,
-  state: { open: boolean; onClose: () => void; onAnimationEnd: () => void },
-) => T;
 
 // ============================================================================
 // 内部辅助
@@ -145,9 +142,9 @@ const passthroughAdapter = <T extends CustomOverlayProps>(
  * settleRef 已被 OK 路径结算（idempotent），不会被 cancel 分支误触。
  */
 const withPromiseAdapter = <T extends CustomOverlayProps>(
-  innerAdapter: PropsAdapterFn<T>,
+  innerAdapter: PropsAdapter<T>,
   settleRef: React.RefObject<Settler<CustomOkValue<T>> | null>,
-): PropsAdapterFn<T> => {
+): PropsAdapter<T> => {
   return (props, state) => {
     const inner = innerAdapter(props, state);
 
@@ -248,7 +245,7 @@ export function usePromiseOverlay<T extends CustomOverlayProps>(
   const wrappedAdapter = useMemo(
     () =>
       withPromiseAdapter<T>(
-        (userAdapter as PropsAdapterFn<T> | undefined) ?? passthroughAdapter,
+        (userAdapter as PropsAdapter<T> | undefined) ?? passthroughAdapter,
         settleRef,
       ),
     [userAdapter],
@@ -291,44 +288,31 @@ export function useGlobalPromiseOverlay<
   OverlayComponent: React.FC<T>,
   ...input: GlobalInput<UsePromiseOverlayOptions<T>, Creator>
 ): GlobalOpener<Creator, PromiseOverlayOpener<T>> {
-  const { options, createProps } = resolveOverlayOptions<T, Creator>(input);
-  const open = useGlobalPromiseOverlayBase(OverlayComponent, options);
-  return useGlobalOpener(open, createProps, rejectOpen);
+  return useGlobalOpener(
+    OverlayComponent,
+    resolveOverlayOptions<T, Creator>(input),
+    createGlobalPromiseOverlay,
+    undefined,
+    rejectOpen,
+  );
 }
 
-/** @internal 供专用适配器复用，接收已解析的对象选项。 */
-export function useGlobalPromiseOverlayBase<T extends CustomOverlayProps>(
-  OverlayComponent: React.FC<T>,
-  options: UsePromiseOverlayOptions<T> = {},
-): PromiseOverlayOpener<T> {
-  const settleRef = useRef<Settler<CustomOkValue<T>> | null>(null);
-
-  const { propsAdapter: userAdapter, ...rest } = options;
-
-  const wrappedAdapter = useMemo(
-    () =>
-      withPromiseAdapter<T>(
-        (userAdapter as PropsAdapterFn<T> | undefined) ?? passthroughAdapter,
-        settleRef,
-      ),
-    [userAdapter],
+/** @internal 全局实例首次打开时才分配 Promise 的结算状态。 */
+export function createGlobalPromiseOverlay<T extends CustomOverlayProps>(
+  owner: GlobalOwner<T>,
+): GlobalInstance<T, Promise<CustomOkValue<T> | undefined>> {
+  const settleRef: React.RefObject<Settler<CustomOkValue<T>> | null> = { current: null };
+  const overlay = createGlobalOverlay<T>(owner, (adapter) =>
+    withPromiseAdapter(adapter, settleRef),
   );
-
-  // useGlobalOverlay 内部会校验 AntdOverlayProvider，缺失时抛 PROVIDER_REQUIRED。
-  const openOverlay = useGlobalOverlayBase<T>(OverlayComponent, {
-    ...rest,
-    propsAdapter: wrappedAdapter,
-  } as UseOverlayOptions<T>);
-
-  // 卸载兜底，同 usePromiseOverlay：刻意读取 settleRef.current 的最新值。
-  useEffect(() => {
-    return () => {
-      // eslint-disable-next-line react-hooks/exhaustive-deps
+  return {
+    ...overlay,
+    open: makePromiseOpener<T>(overlay.open, settleRef),
+    unmount() {
       settleRef.current?.resolve(undefined);
-    };
-  }, []);
-
-  return useMemo(() => makePromiseOpener<T>(openOverlay, settleRef), [openOverlay]);
+      overlay.unmount();
+    },
+  };
 }
 
 // ============================================================================
@@ -351,9 +335,13 @@ export function generateUsePromiseOverlayHook<T extends CustomOverlayProps>(
   function useBound<Creator extends OptionalCreator<T> = OptionalCreator<T>>(
     ...input: GlobalInput<UsePromiseOverlayOptions<T>, Creator>
   ): GlobalOpener<Creator, PromiseOverlayOpener<T>> {
-    const { options, createProps } = resolveOverlayOptions<T, Creator>(input, defaultOptions);
-    const open = useGlobalPromiseOverlayBase(OverlayComponent, options);
-    return useGlobalOpener(open, createProps, rejectOpen);
+    return useGlobalOpener(
+      OverlayComponent,
+      resolveOverlayOptions<T, Creator>(input, defaultOptions),
+      createGlobalPromiseOverlay,
+      undefined,
+      rejectOpen,
+    );
   }
 
   return {

@@ -6,7 +6,7 @@
 
 前置条件：应用根节点已包裹 `AntdOverlayProvider`。
 
-每次全局 Hook 调用是独立实例；未执行 opener 时不注册 holder。holder 仅在打开及关闭动画期间存在，其变化不会通过内部 Context 强制重渲染其他调用方；默认配置变化仍会传递。Context 与注册方法是内部实现，不通过包入口导出。
+全局 Hook 彼此独立，执行 opener 后才创建覆盖层实例并注册 holder，关闭完成或调用方卸载后释放。覆盖层自身的状态变化不会触发调用方重渲染，Provider 默认配置变化仍会传递。Context 与注册方法是内部实现，不通过包入口导出。
 
 ```tsx
 import { AntdOverlayProvider, useGlobalModal, CustomModalProps } from 'antd-overlay';

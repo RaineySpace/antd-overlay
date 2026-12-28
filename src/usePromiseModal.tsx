@@ -21,13 +21,17 @@ import {
   splitGlobalInput,
   useGlobalOpener,
 } from './globalOpener';
-import { CustomModalProps, UseModalOptions, createModalPropsAdapter } from './useModal';
-import { UseOverlayOptions } from './useOverlay';
+import {
+  CustomModalProps,
+  UseModalOptions,
+  createModalPropsAdapter,
+  modalPreset,
+} from './useModal';
 import {
   PromiseOverlayOpener,
   rejectOpen,
   UsePromiseOverlayOptions,
-  useGlobalPromiseOverlayBase,
+  createGlobalPromiseOverlay,
   usePromiseOverlay,
 } from './usePromiseOverlay';
 
@@ -66,18 +70,13 @@ export function useGlobalPromiseModal<
   ModalComponent: React.FC<T>,
   ...input: GlobalInput<UsePromiseModalOptions<T>, Creator>
 ): GlobalOpener<Creator, PromiseOverlayOpener<T>> {
-  const { options, createProps } = splitGlobalInput(input);
-  const context = useAntdOverlayContext();
-  const propsAdapter = useMemo(
-    () => createModalPropsAdapter<T>(context?.defaultModalProps),
-    [context?.defaultModalProps],
+  return useGlobalOpener(
+    ModalComponent,
+    splitGlobalInput(input),
+    createGlobalPromiseOverlay,
+    modalPreset,
+    rejectOpen,
   );
-  const open = useGlobalPromiseOverlayBase(ModalComponent, {
-    ...options,
-    keyPrefix: 'use-modal',
-    propsAdapter,
-  } as UseOverlayOptions<T>);
-  return useGlobalOpener(open, createProps, rejectOpen);
 }
 
 /**

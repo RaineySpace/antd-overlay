@@ -177,23 +177,25 @@ async function fixture(subject: Subject, count = 1, strict = false) {
   function RegistrationObserver({ children }: { children: React.ReactNode }) {
     const context = useAntdOverlayContext();
     assert(context, '内部 Context 应可用');
-    const observed = useMemo(
+    const { addHolder, removeHolder } = context;
+    // 保持和 Provider 相同的注册方法引用规则，更新默认属性不应更换注册方法。
+    const methods = useMemo(
       () => ({
-        ...context,
         addHolder(holder: React.ReactNode) {
           assert(!holders.has(holder), '同一 holder 不应重复注册');
           holders.add(holder);
           holderCounts.push(holders.size);
-          context.addHolder(holder);
+          addHolder(holder);
         },
         removeHolder(holder: React.ReactNode) {
           assert(holders.delete(holder), '只能注销已注册的 holder');
           holderCounts.push(holders.size);
-          context.removeHolder(holder);
+          removeHolder(holder);
         },
       }),
-      [context],
+      [addHolder, removeHolder],
     );
+    const observed = useMemo(() => ({ ...context, ...methods }), [context, methods]);
     contextValue = observed;
     return <AntdOverlayContext.Provider value={observed}>{children}</AntdOverlayContext.Provider>;
   }
@@ -287,12 +289,15 @@ async function checkList(subject: Subject, count: number, strict: boolean) {
     equal(closedHolders, 0, '关闭结束后移除 holder');
     equal(probes.size, 0, '关闭结束后卸载组件');
     equal(f.openers[0], opener, 'opener 引用稳定');
+    equal(f.renders[0], baseline[0], '打开、更新和关闭均不应重新渲染调用行');
     const otherRenders = f.renders
       .slice(1)
       .reduce((sum, value, index) => sum + value - baseline[index + 1], 0);
     equal(otherRenders, 0, '其他 Item 的额外渲染次数');
 
     await f.open();
+    assert(probe().instance !== instance, '完全关闭后再次打开应创建新组件');
+    equal(probe().props.title, undefined, '再次打开不沿用已释放的属性');
     await f.open({}, 1);
     equal(f.holders.size, 2, '不同 Item 的实例互相独立');
     await f.render(0);
@@ -431,6 +436,7 @@ async function checkCreateProps(subject: GlobalSubject, useContact: ContactHook)
     if (subject.animated) await finishAnimation();
     equal(f.holders.size, 0, '关闭完成后清理 holder');
     const pending = await f.open();
+    equal(f.renders[0], 22, '生成属性、提交和关闭不应额外渲染调用方');
     await f.render(0);
     if (pending.result instanceof Promise)
       equal(await pending.result, undefined, '卸载结算未完成的 Promise');
@@ -629,11 +635,12 @@ async function checkContext(subject: Subject) {
     equal(f.holders.size, 0, '内部 removeHolder 已执行');
     equal(f.context().addHolder, original.addHolder, 'addHolder 引用稳定');
     equal(f.context().removeHolder, original.removeHolder, 'removeHolder 引用稳定');
-    await f.render(-1, {
+    const defaults = {
       defaultModalProps: { zIndex: 2001 },
       defaultDrawerProps: { zIndex: 2002 },
       defaultTourProps: { zIndex: 2003 },
-    });
+    };
+    await f.render(-1, defaults);
     await f.open();
     const expected = subject.name.includes('Modal')
       ? 2001
@@ -641,6 +648,10 @@ async function checkContext(subject: Subject) {
         ? 2002
         : 2003;
     equal(probe().props.zIndex, expected, '默认配置变化仍传递给覆盖层');
+    const registrations = f.holderCounts.length;
+    const unrelated = subject.name.includes('Modal') ? 'defaultDrawerProps' : 'defaultModalProps';
+    await f.render(-1, { ...defaults, [unrelated]: { zIndex: 4000 } });
+    equal(f.holderCounts.length, registrations, '其他类型的默认属性变化不应重新注册 holder');
     await f.render(-1, {
       defaultModalProps: { zIndex: 3001 },
       defaultDrawerProps: { zIndex: 3002 },
@@ -821,6 +832,117 @@ await run('useGlobalModal：旧对象选项 animation=false 直接卸载', async
     await f.open();
     await f.close();
     equal(f.holders.size, 0, '旧选项不等待 afterClose');
+  } finally {
+    await f.dispose();
+  }
+});
+
+await run('useGlobalModal：同步操作与选项更新', async () => {
+  let change!: () => void;
+  const f = await fixture({
+    name: 'useGlobalModal',
+    useSubject() {
+      const [changed, setChanged] = useState(false);
+      change = () => setChanged(true);
+      const open = useGlobalModal(Probe, {
+        animation: !changed,
+        defaultProps: { title: '默认标题', ...(changed && { zIndex: 8 }) },
+        title: changed ? '新标题' : '原标题',
+      });
+      return [open, null];
+    },
+  });
+  try {
+    const first = f.openers[0];
+    let controller!: OverlayController<ProbeProps>;
+    await act(() => {
+      const result = first({ payload: { first: 1 } });
+      assert(!(result instanceof Promise), '普通 opener 返回控制器');
+      controller = result;
+      controller.update({ payload: { second: 2 } });
+    });
+    equal(f.holders.size, 1, '首次提交前更新只留下一个 holder');
+    equal(probe().props.title, '原标题', '顶层选项覆盖默认属性');
+    equal(probe().props.payload?.first, undefined, '同步更新仍然浅合并');
+    await act(change);
+    equal(f.openers[0], first, '选项变化保持 opener 引用');
+    await act(() => controller.update({}));
+    equal(probe().props.title, '原标题', 'update 保留已存属性');
+    equal(probe().props.zIndex, 8, 'update 合并最新默认属性');
+    await act(controller.close);
+    equal(f.holders.size, 0, 'close 读取最新的动画配置');
+    await act(() => controller.update({ title: '过期' }));
+    equal(f.holders.size, 0, '完成卸载后更新不能重新挂载');
+    await f.open();
+    equal(probe().props.title, '新标题', '下次打开使用新选项');
+    await f.close();
+    equal(f.holders.size, 0, '新实例可正常关闭');
+  } finally {
+    await f.dispose();
+  }
+});
+
+await run('useGlobalPromiseOverlay：更换适配器不抢占 Promise', async () => {
+  let change!: () => void;
+  const f = await fixture({
+    name: 'useGlobalPromiseOverlay',
+    useSubject() {
+      const [prefix, setPrefix] = useState('A');
+      change = () => setPrefix('B');
+      const open = useGlobalPromiseOverlay<ProbeProps>(Probe, {
+        animation: false,
+        propsAdapter: (props, state) => ({
+          ...props,
+          title: prefix + props?.title,
+          open: state.open,
+          customClose: state.onClose,
+        }),
+      });
+      return [open, null];
+    },
+  });
+  try {
+    const { result } = await f.open({ title: '1' });
+    const instance = probe().instance;
+    equal(probe().props.title, 'A1', '首次渲染使用初始适配器');
+    await act(change);
+    equal(probe().props.title, 'B1', '已打开的组件接收新适配器');
+    equal(probe().instance, instance, '相同 key 保留组件状态');
+    await act(() => probe().props.customOk?.('完成'));
+    equal(await result, '完成', '重注册 holder 不结算已有 Promise');
+    equal(f.holders.size, 0, '提交后释放实例');
+  } finally {
+    await f.dispose();
+  }
+});
+
+await run('useGlobalPromiseModal：StrictMode 中布局阶段打开与卸载', async () => {
+  let pending!: Promise<string | undefined>;
+  const f = await fixture(
+    {
+      name: 'useGlobalPromiseModal',
+      useSubject() {
+        const open = useGlobalPromiseModal(Probe);
+        useLayoutEffect(() => {
+          pending ??= open({ title: '首次打开' });
+        }, [open]);
+        return [open, null];
+      },
+    },
+    1,
+    true,
+  );
+  try {
+    equal(f.holders.size, 1, '重放副作用后保留一个 holder');
+    equal(probe().props.title, '首次打开', '布局阶段打开生效');
+    await act(() => probe().props.customOk?.('确认'));
+    equal(await pending, '确认', '重放副作用不提前取消');
+    const previous = f.openers[0];
+    const { result } = await f.open();
+    await f.render(0);
+    equal(await result, undefined, '真正卸载时结算当前 Promise');
+    equal(await previous(), undefined, '卸载后调用旧 opener 不留下未结算的 Promise');
+    equal(f.holders.size, 0, '旧 opener 不注册 holder');
   } finally {
     await f.dispose();
   }

@@ -16,7 +16,7 @@
   "constraints": [
     {
       "code": "GLOBAL_HOLDER_LIFECYCLE",
-      "rule": "全局 Hook（含 Promise 版本）按 renderEnable 注册 holder：未打开不注册，关闭动画期间保留，动画结束或调用方卸载后移除；Context 只共享注册方法和默认配置，holders 仅由 Provider 内部维护；不提供公开 Context Hook"
+      "rule": "全局 Hook（含 Promise 版本）在执行 opener 后才创建独立实例并注册 holder。关闭动画期间保留实例，关闭完成或调用方卸载后移除 holder 并释放实例。覆盖层自身的状态变化不触发调用方重渲染。Context 只共享注册方法和默认配置，holders 仅由 Provider 内部维护，不提供公开 Context Hook"
     },
     {
       "code": "PROVIDER_REQUIRED",

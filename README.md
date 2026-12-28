@@ -260,17 +260,17 @@ function RoomPanel({ hostWxid }: { hostWxid: string }) {
 
 #### 长列表与按需挂载
 
-每个 Item 可以独立调用 `useGlobalModal`、`useGlobalDrawer`、`useGlobalTour`、`useGlobalOverlay` 或对应的 Promise Hook。只调用 Hook 而不执行 opener 时，不挂载覆盖层组件，也不向 Provider 注册空 holder。每次 Hook 调用仍持有独立状态，不会共享弹窗实例。
+每个 Item 可以独立调用 `useGlobalModal`、`useGlobalDrawer`、`useGlobalTour`、`useGlobalOverlay` 或对应的 Promise Hook。未打开时，Hook 只保留稳定的打开函数、最新配置和生命周期信息。执行 opener 后才创建覆盖层实例并向 Provider 注册 holder。不同 Item 可以同时打开同一个组件，互不影响。
 
-库内部 Hook 只订阅注册方法与默认配置，holder 的增加、更新或移除不会通过 Context 强制重渲染其他调用方；Provider 默认配置变化仍会正常传递。父组件重渲染、业务 props 变化和调用方自身状态更新，仍遵循 React 的正常渲染规则。
+打开、更新和关闭由 Provider 渲染，覆盖层自身的状态变化不会触发调用行或其他行重渲染。Provider 默认配置变化仍会正常传递。父组件重渲染、业务 props 变化和调用方自身状态更新仍遵循 React 的正常渲染规则。
 
 Modal 和 Drawer 默认在 `open=false` 时保留 holder，收到 Modal `afterClose` 或 Drawer `afterOpenChange(false)` 后再移除。封装组件必须透传相应回调，否则隐藏后可能残留组件状态和 holder。`animation: false` 时直接卸载。Tour 默认关闭即卸载。调用方卸载时清理对应 holder。Promise 在确认、取消等决策时结算，无需等待动画。
 
-这些优化减少了全局注册和 Context 更新的开销；大量实际挂载的 Item 仍有各自的 Hook 与 DOM 成本，超长列表可结合虚拟列表使用。
+关闭完成后，Hook 释放本次打开的属性和实例。再次打开时使用最新配置。实际挂载的 Item 仍有各自的 Hook 与 DOM 成本，超长列表可结合虚拟列表使用。
 
 Context 与注册方法是内部实现，不通过包入口导出。业务通过 `AntdOverlayProvider` 配置默认属性，通过各系列 Hook 管理覆盖层。
 
-浏览器回归：运行 `pnpm dev:demo`，访问 `/tests/browser.html`。页面自动验证 7 种全局 Hook 各 10,000 个 Item 的注册数量与无关 Item 渲染次数，以及 StrictMode、公共导出边界、默认配置、关闭动画回调和 Promise 语义。结果全部通过时，`#results` 的 `data-status` 为 `passed`；该验证统计行为，不把本机耗时作为性能保证。
+运行 `pnpm test:browser` 可验证 7 种全局 Hook 各 10,000 个 Item 的注册数量、调用行和其他行的渲染次数，以及 StrictMode、公共导出边界、默认配置、关闭动画回调和 Promise 语义。也可以运行 `pnpm dev:demo` 后访问 `/tests/browser.html`。全部通过时，`#results` 的 `data-status` 为 `passed`。回归测试统计行为，不把本机耗时作为性能保证。
 
 ### Modal Hooks
 

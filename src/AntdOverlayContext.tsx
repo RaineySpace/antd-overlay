@@ -7,7 +7,7 @@
  * 工作原理：
  * 1. AntdOverlayProvider 维护一个 holders 数组
  * 2. 内部 Hook 通过独立的稳定 Context 获取注册方法和默认配置
- * 3. useGlobalOverlay 仅在 renderEnable=true 时注册 contextHolder，关闭动画结束后移除
+ * 3. 全局 Hook 打开时创建实例并注册 holder，关闭完成或调用方卸载时移除
  * 4. Provider 在子节点之后统一渲染所有 holders
  *
  * 这种设计的优势：

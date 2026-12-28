@@ -26,11 +26,12 @@
  * });
  */
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useId, useMemo, useRef, useState } from 'react';
 
-import { useAntdOverlayContext } from './AntdOverlayContext';
 import {
   GlobalInput,
+  GlobalInstance,
+  GlobalOwner,
   GlobalOpener,
   OptionalCreator,
   splitGlobalInput,
@@ -322,25 +323,30 @@ export function useOverlay<T extends CustomOverlayProps>(
   return [openOverlay, contextHolder];
 }
 
-/** @internal 共享状态机，向全局 Hook 提供挂载状态，保持公开 Hook 的二元组不变。 */
+function parseOverlayOptions<T extends CustomOverlayProps>(options: UseOverlayOptions<T> = {}) {
+  const {
+    animation = true,
+    keyPrefix = 'use-overlay',
+    propsAdapter = defaultPropsAdapter,
+    defaultProps,
+    ...topLevel
+  } = options;
+  return {
+    animation,
+    keyPrefix,
+    propsAdapter,
+    mergedDefaultProps: { ...defaultProps, ...topLevel } as unknown as Partial<
+      InternalOverlayProps<T>
+    >,
+  };
+}
+
+/** @internal 局部 Hook 的状态机，保持公开 Hook 的二元组不变。 */
 function useOverlayState<T extends CustomOverlayProps>(
   OverlayComponent: React.FC<T>,
   options: UseOverlayOptions<T> = {},
 ) {
-  // 解构配置选项：Hook 专用字段 + 其余视为默认 overlay 属性（与 defaultProps 合并，顶层优先）
-  const {
-    animation = true,
-    keyPrefix = 'use-overlay',
-    defaultProps: defaultPropsFromOption,
-    propsAdapter = defaultPropsAdapter,
-    ...restDefaultFromTopLevel
-  } = options;
-
-  const mergedDefaultProps = {
-    ...defaultPropsFromOption,
-    ...restDefaultFromTopLevel,
-  } as unknown as Partial<InternalOverlayProps<T>>;
-
+  const { animation, keyPrefix, propsAdapter, mergedDefaultProps } = parseOverlayOptions(options);
   const defaultPropsRef = useRef<Partial<InternalOverlayProps<T>>>(mergedDefaultProps);
   defaultPropsRef.current = mergedDefaultProps;
 
@@ -488,7 +494,7 @@ function useOverlayState<T extends CustomOverlayProps>(
     [handleClose],
   );
 
-  return { openOverlay, contextHolder, renderEnable };
+  return { openOverlay, contextHolder };
 }
 
 /**
@@ -499,9 +505,9 @@ function useOverlayState<T extends CustomOverlayProps>(
  * - useGlobalOverlay: 自动挂载到 AntdOverlayProvider
  *
  * 实现原理：
- * 1. 内部调用 useOverlayState 获取 openOverlay、contextHolder 和 renderEnable
- * 2. 使用 useEffect 将 contextHolder 注册到全局容器
- * 3. 组件卸载时自动从全局容器移除
+ * 1. 只在调用 opener 后创建实例并将 holder 注册到全局容器
+ * 2. 更新和关闭由 Provider 渲染，不触发调用组件的状态更新
+ * 3. 关闭完成或调用方卸载时移除 holder 并释放实例
  *
  * 使用前提：
  * - 必须在组件树的上层包裹 AntdOverlayProvider
@@ -542,44 +548,115 @@ export function useGlobalOverlay<
   OverlayComponent: React.FC<T>,
   ...input: GlobalInput<UseOverlayOptions<T>, Creator>
 ): GlobalOpener<Creator, OverlayOpener<T>> {
-  const { options, createProps } = resolveOverlayOptions<T, Creator>(input);
-  const open = useGlobalOverlayBase(OverlayComponent, options);
-  return useGlobalOpener(open, createProps);
+  return useGlobalOpener(
+    OverlayComponent,
+    resolveOverlayOptions<T, Creator>(input),
+    createGlobalOverlay,
+  );
 }
 
-/** @internal 供专用适配器复用，接收已解析的对象选项。 */
-export function useGlobalOverlayBase<T extends CustomOverlayProps>(
-  OverlayComponent: React.FC<T>,
-  options: UseOverlayOptions<T> = {},
-): OverlayOpener<T> {
-  // 获取全局容器的注册/注销方法
-  const context = useAntdOverlayContext();
+export type PropsAdapter<T extends CustomOverlayProps> = (
+  props: InternalProps<T> | undefined,
+  state: { open: boolean; onClose: () => void; onAnimationEnd: () => void },
+) => T;
 
-  if (!context) {
-    throw new Error(
-      'useGlobalOverlay must be used within an AntdOverlayProvider. ' +
-        'Please wrap your application with <AntdOverlayProvider>.',
-    );
+/** 适配器仍在 React 渲染期间调用。每次提交独立快照，避免读到后续更新。 */
+function GlobalHolder<T extends CustomOverlayProps>({
+  Component,
+  adapter,
+  props,
+  state,
+}: {
+  Component: React.FC<T>;
+  adapter: PropsAdapter<T>;
+  props: InternalProps<T>;
+  state: Parameters<PropsAdapter<T>>[1];
+}) {
+  return <Component {...adapter(props, state)} />;
+}
+
+/** @internal 每个正在显示或等待关闭动画的全局覆盖层持有一个实例。 */
+export function createGlobalOverlay<T extends CustomOverlayProps>(
+  owner: GlobalOwner<T>,
+  wrapAdapter?: (adapter: PropsAdapter<T>) => PropsAdapter<T>,
+): GlobalInstance<T, OverlayController<T>> {
+  let open = false;
+  // 与局部 Hook 的 renderEnable 对应，props 在关闭动画期间保留，卸载后释放。
+  let props: InternalProps<T> | undefined;
+  let unregister: (() => void) | undefined;
+
+  function detach() {
+    unregister?.();
+    unregister = undefined;
   }
 
-  const { addHolder, removeHolder } = context;
+  function attach() {
+    if (!owner.config || !props || unregister) return;
+    const { Component, context, options, preset } = owner.config;
+    const keyPrefix = preset?.keyPrefix ?? options?.keyPrefix ?? 'use-overlay';
+    const adapter =
+      preset?.createAdapter(context) ?? options?.propsAdapter ?? defaultPropsAdapter<T>;
+    const holder = (
+      <GlobalHolder
+        key={`${keyPrefix}-${owner.id}`}
+        Component={Component}
+        adapter={wrapAdapter ? wrapAdapter(adapter) : adapter}
+        props={props}
+        state={{ open, onClose: close, onAnimationEnd: handleAnimationEnd }}
+      />
+    );
+    context.addHolder(holder);
+    unregister = () => context.removeHolder(holder);
+  }
 
-  // 使用基础 useOverlay 获取功能
-  const { openOverlay, contextHolder, renderEnable } = useOverlayState<T>(
-    OverlayComponent,
-    options,
-  );
+  function refresh() {
+    detach();
+    attach();
+  }
 
-  // 未打开时不注册空 holder；关闭动画期间 renderEnable 仍为 true，保留组件。
-  useEffect(() => {
-    if (!renderEnable) return;
-    addHolder(contextHolder);
-    // 清理函数：组件卸载时从全局容器移除
-    return () => removeHolder(contextHolder);
-  }, [renderEnable, contextHolder, addHolder, removeHolder]);
+  function finish() {
+    if (!props) return;
+    detach();
+    props = undefined;
+    owner.instance = null;
+  }
 
-  // 仅返回 openOverlay，holder 已自动挂载
-  return openOverlay;
+  function handleAnimationEnd() {
+    if (!open && owner.config?.options?.animation !== false) finish();
+  }
+
+  function close() {
+    if (owner.config?.options?.animation === false) {
+      finish();
+    } else if (open) {
+      open = false;
+      refresh();
+    }
+  }
+
+  function merge(next: InternalProps<T> | undefined, previous?: InternalProps<T>) {
+    const { mergedDefaultProps } = parseOverlayOptions(owner.config?.options);
+    return { ...mergedDefaultProps, ...previous, ...next } as InternalProps<T>;
+  }
+
+  return {
+    open: (initial) => {
+      props = merge(initial);
+      open = true;
+      refresh();
+      return {
+        update(next) {
+          if (!props) return;
+          props = merge(next, props);
+          refresh();
+        },
+        close,
+      };
+    },
+    attach,
+    detach,
+    unmount: finish,
+  };
 }
 
 /** @internal 默认适配器没有动画结束通知，Promise 版也要在包装适配器前判断。 */
@@ -635,9 +712,11 @@ export function generateUseOverlayHook<T extends CustomOverlayProps>(
   function useBound<Creator extends OptionalCreator<T> = OptionalCreator<T>>(
     ...input: GlobalInput<UseOverlayOptions<T>, Creator>
   ): GlobalOpener<Creator, OverlayOpener<T>> {
-    const { options, createProps } = resolveOverlayOptions<T, Creator>(input, defaultOptions);
-    const open = useGlobalOverlayBase(OverlayComponent, options);
-    return useGlobalOpener(open, createProps);
+    return useGlobalOpener(
+      OverlayComponent,
+      resolveOverlayOptions<T, Creator>(input, defaultOptions),
+      createGlobalOverlay,
+    );
   }
 
   return {

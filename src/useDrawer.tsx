@@ -26,6 +26,7 @@ import { useMemo } from 'react';
 
 import { useAntdOverlayContext, DefaultDrawerProps } from './AntdOverlayContext';
 import {
+  GlobalContext,
   GlobalInput,
   GlobalOpener,
   OptionalCreator,
@@ -35,7 +36,7 @@ import {
 import {
   CustomOverlayProps,
   OverlayOpener,
-  useGlobalOverlayBase,
+  createGlobalOverlay,
   useOverlay,
   UseOverlayOptions,
   wrapCustomOk,
@@ -164,6 +165,14 @@ export function useDrawer<T extends CustomDrawerProps>(
   } as UseOverlayOptions<T>);
 }
 
+/** @internal 仅在全局覆盖层实际挂载时创建适配器。 */
+export const drawerPreset = {
+  keyPrefix: 'use-drawer',
+  defaultsKey: 'defaultDrawerProps',
+  createAdapter: <T extends CustomDrawerProps>(context: GlobalContext) =>
+    createDrawerPropsAdapter<T>(context.defaultDrawerProps),
+} as const;
+
 /**
  * 全局 Drawer 管理 Hook
  *
@@ -198,18 +207,12 @@ export function useGlobalDrawer<
   DrawerComponent: React.FC<T>,
   ...input: GlobalInput<UseDrawerOptions<T>, Creator>
 ): GlobalOpener<Creator, OverlayOpener<T>> {
-  const { options, createProps } = splitGlobalInput(input);
-  const context = useAntdOverlayContext();
-  const propsAdapter = useMemo(
-    () => createDrawerPropsAdapter<T>(context?.defaultDrawerProps),
-    [context?.defaultDrawerProps],
+  return useGlobalOpener(
+    DrawerComponent,
+    splitGlobalInput(input),
+    createGlobalOverlay,
+    drawerPreset,
   );
-  const open = useGlobalOverlayBase(DrawerComponent, {
-    ...options,
-    keyPrefix: 'use-drawer',
-    propsAdapter,
-  } as UseOverlayOptions<T>);
-  return useGlobalOpener(open, createProps);
 }
 
 /**

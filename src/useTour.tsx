@@ -13,6 +13,7 @@ import { useMemo } from 'react';
 
 import { DefaultTourProps, useAntdOverlayContext } from './AntdOverlayContext';
 import {
+  GlobalContext,
   GlobalInput,
   GlobalOpener,
   OptionalCreator,
@@ -23,7 +24,7 @@ import {
   CustomOverlayProps,
   OverlayOpener,
   UseOverlayOptions,
-  useGlobalOverlayBase,
+  createGlobalOverlay,
   useOverlay,
   wrapCustomOk,
 } from './useOverlay';
@@ -103,6 +104,14 @@ export function useTour<T extends CustomTourProps>(
   } as UseOverlayOptions<T>);
 }
 
+/** @internal 仅在全局覆盖层实际挂载时创建适配器。 */
+const tourPreset = {
+  keyPrefix: 'use-tour',
+  defaultsKey: 'defaultTourProps',
+  createAdapter: <T extends CustomTourProps>(context: GlobalContext) =>
+    createTourPropsAdapter<T>(context.defaultTourProps),
+} as const;
+
 /**
  * 全局 Tour 管理 Hook
  *
@@ -119,18 +128,12 @@ export function useGlobalTour<
   ...input: GlobalInput<UseTourOptions<T>, Creator>
 ): GlobalOpener<Creator, OverlayOpener<T>> {
   const { options, createProps } = splitGlobalInput(input);
-  const context = useAntdOverlayContext();
-  const propsAdapter = useMemo(
-    () => createTourPropsAdapter<T>(context?.defaultTourProps),
-    [context?.defaultTourProps],
+  return useGlobalOpener(
+    TourComponent,
+    { options: { animation: false, ...options } as UseOverlayOptions<T>, createProps },
+    createGlobalOverlay,
+    tourPreset,
   );
-  const open = useGlobalOverlayBase(TourComponent, {
-    animation: false,
-    ...options,
-    keyPrefix: 'use-tour',
-    propsAdapter,
-  } as UseOverlayOptions<T>);
-  return useGlobalOpener(open, createProps);
 }
 
 /**

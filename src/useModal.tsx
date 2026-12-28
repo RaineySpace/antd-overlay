@@ -26,6 +26,7 @@ import { useMemo } from 'react';
 
 import { useAntdOverlayContext, DefaultModalProps } from './AntdOverlayContext';
 import {
+  GlobalContext,
   GlobalInput,
   GlobalOpener,
   OptionalCreator,
@@ -35,7 +36,7 @@ import {
 import {
   CustomOverlayProps,
   OverlayOpener,
-  useGlobalOverlayBase,
+  createGlobalOverlay,
   useOverlay,
   UseOverlayOptions,
   wrapCustomOk,
@@ -168,6 +169,14 @@ export function useModal<T extends CustomModalProps>(
   } as UseOverlayOptions<T>);
 }
 
+/** @internal 仅在全局覆盖层实际挂载时创建适配器。 */
+export const modalPreset = {
+  keyPrefix: 'use-modal',
+  defaultsKey: 'defaultModalProps',
+  createAdapter: <T extends CustomModalProps>(context: GlobalContext) =>
+    createModalPropsAdapter<T>(context.defaultModalProps),
+} as const;
+
 /**
  * 全局 Modal 管理 Hook
  *
@@ -202,18 +211,7 @@ export function useGlobalModal<
   ModalComponent: React.FC<T>,
   ...input: GlobalInput<UseModalOptions<T>, Creator>
 ): GlobalOpener<Creator, OverlayOpener<T>> {
-  const { options, createProps } = splitGlobalInput(input);
-  const context = useAntdOverlayContext();
-  const propsAdapter = useMemo(
-    () => createModalPropsAdapter<T>(context?.defaultModalProps),
-    [context?.defaultModalProps],
-  );
-  const open = useGlobalOverlayBase(ModalComponent, {
-    ...options,
-    keyPrefix: 'use-modal',
-    propsAdapter,
-  } as UseOverlayOptions<T>);
-  return useGlobalOpener(open, createProps);
+  return useGlobalOpener(ModalComponent, splitGlobalInput(input), createGlobalOverlay, modalPreset);
 }
 
 /**
