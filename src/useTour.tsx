@@ -13,10 +13,17 @@ import { useMemo } from 'react';
 
 import { DefaultTourProps, useAntdOverlayContext } from './AntdOverlayContext';
 import {
+  GlobalInput,
+  GlobalOpener,
+  OptionalCreator,
+  splitGlobalInput,
+  useGlobalOpener,
+} from './globalOpener';
+import {
   CustomOverlayProps,
   OverlayOpener,
   UseOverlayOptions,
-  useGlobalOverlay,
+  useGlobalOverlayBase,
   useOverlay,
   wrapCustomOk,
 } from './useOverlay';
@@ -100,22 +107,30 @@ export function useTour<T extends CustomTourProps>(
  * 全局 Tour 管理 Hook
  *
  * 与 useTour 的区别：无需手动渲染 contextHolder，Tour 会自动挂载到全局容器。
+ *
+ * @param input - 配置选项，或每次打开时同步生成本次组件属性的函数。
+ * Tour 没有动画结束通知，函数写法关闭即卸载。
  */
-export function useGlobalTour<T extends CustomTourProps>(
+export function useGlobalTour<
+  T extends CustomTourProps,
+  Creator extends OptionalCreator<T> = OptionalCreator<T>,
+>(
   TourComponent: React.FC<T>,
-  options?: UseTourOptions<T>,
-): OverlayOpener<T> {
+  ...input: GlobalInput<UseTourOptions<T>, Creator>
+): GlobalOpener<Creator, OverlayOpener<T>> {
+  const { options, createProps } = splitGlobalInput(input);
   const context = useAntdOverlayContext();
   const propsAdapter = useMemo(
     () => createTourPropsAdapter<T>(context?.defaultTourProps),
     [context?.defaultTourProps],
   );
-  return useGlobalOverlay(TourComponent, {
+  const open = useGlobalOverlayBase(TourComponent, {
     animation: false,
     ...options,
     keyPrefix: 'use-tour',
     propsAdapter,
   } as UseOverlayOptions<T>);
+  return useGlobalOpener(open, createProps);
 }
 
 /**
@@ -124,7 +139,9 @@ export function useGlobalTour<T extends CustomTourProps>(
 export function generateUseTourHook<T extends CustomTourProps>(TourComponent: React.FC<T>) {
   return {
     useTour: (options?: UseTourOptions<T>) => useTour(TourComponent, options),
-    useGlobalTour: (options?: UseTourOptions<T>) => useGlobalTour(TourComponent, options),
+    useGlobalTour: <Creator extends OptionalCreator<T> = OptionalCreator<T>>(
+      ...input: GlobalInput<UseTourOptions<T>, Creator>
+    ) => useGlobalTour<T, Creator>(TourComponent, ...input),
   };
 }
 

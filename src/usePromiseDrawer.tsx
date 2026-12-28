@@ -14,12 +14,20 @@
 import React, { useMemo } from 'react';
 
 import { useAntdOverlayContext } from './AntdOverlayContext';
+import {
+  GlobalInput,
+  GlobalOpener,
+  OptionalCreator,
+  splitGlobalInput,
+  useGlobalOpener,
+} from './globalOpener';
 import { CustomDrawerProps, UseDrawerOptions, createDrawerPropsAdapter } from './useDrawer';
 import { UseOverlayOptions } from './useOverlay';
 import {
   PromiseOverlayOpener,
+  rejectOpen,
   UsePromiseOverlayOptions,
-  useGlobalPromiseOverlay,
+  useGlobalPromiseOverlayBase,
   usePromiseOverlay,
 } from './usePromiseOverlay';
 
@@ -45,20 +53,31 @@ export function usePromiseDrawer<T extends CustomDrawerProps>(
   } as UsePromiseOverlayOptions<T>);
 }
 
-export function useGlobalPromiseDrawer<T extends CustomDrawerProps>(
+/**
+ * 按业务参数打开 Drawer，返回引用稳定的打开函数。
+ * @param input - 配置选项，或每次打开时同步生成本次组件属性的函数。
+ * 请将 afterOpenChange 透传给 Drawer，在收到 false 时完成卸载。
+ * 生成失败时返回被拒绝的 Promise，不抢占上次调用。
+ */
+export function useGlobalPromiseDrawer<
+  T extends CustomDrawerProps,
+  Creator extends OptionalCreator<T> = OptionalCreator<T>,
+>(
   DrawerComponent: React.FC<T>,
-  options?: UsePromiseDrawerOptions<T>,
-): PromiseOverlayOpener<T> {
+  ...input: GlobalInput<UsePromiseDrawerOptions<T>, Creator>
+): GlobalOpener<Creator, PromiseOverlayOpener<T>> {
+  const { options, createProps } = splitGlobalInput(input);
   const context = useAntdOverlayContext();
   const propsAdapter = useMemo(
     () => createDrawerPropsAdapter<T>(context?.defaultDrawerProps),
     [context?.defaultDrawerProps],
   );
-  return useGlobalPromiseOverlay(DrawerComponent, {
+  const open = useGlobalPromiseOverlayBase(DrawerComponent, {
     ...options,
     keyPrefix: 'use-drawer',
     propsAdapter,
   } as UseOverlayOptions<T>);
+  return useGlobalOpener(open, createProps, rejectOpen);
 }
 
 /**
@@ -70,7 +89,8 @@ export function generateUsePromiseDrawerHook<T extends CustomDrawerProps>(
   return {
     usePromiseDrawer: (options?: UsePromiseDrawerOptions<T>) =>
       usePromiseDrawer(DrawerComponent, options),
-    useGlobalPromiseDrawer: (options?: UsePromiseDrawerOptions<T>) =>
-      useGlobalPromiseDrawer(DrawerComponent, options),
+    useGlobalPromiseDrawer: <Creator extends OptionalCreator<T> = OptionalCreator<T>>(
+      ...input: GlobalInput<UsePromiseDrawerOptions<T>, Creator>
+    ) => useGlobalPromiseDrawer<T, Creator>(DrawerComponent, ...input),
   };
 }

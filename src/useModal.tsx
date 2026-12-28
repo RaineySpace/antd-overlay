@@ -26,9 +26,16 @@ import { useMemo } from 'react';
 
 import { useAntdOverlayContext, DefaultModalProps } from './AntdOverlayContext';
 import {
+  GlobalInput,
+  GlobalOpener,
+  OptionalCreator,
+  splitGlobalInput,
+  useGlobalOpener,
+} from './globalOpener';
+import {
   CustomOverlayProps,
   OverlayOpener,
-  useGlobalOverlay,
+  useGlobalOverlayBase,
   useOverlay,
   UseOverlayOptions,
   wrapCustomOk,
@@ -46,9 +53,10 @@ import {
  *   open,
  *   customClose,
  *   customOk,
+ *   afterClose,
  * }) => {
  *   return (
- *     <Modal open={open} onCancel={customClose} onOk={() => customOk?.({ name: 'test' })}>
+ *     <Modal open={open} afterClose={afterClose} onCancel={customClose} onOk={() => customOk?.({ name: 'test' })}>
  *       内容
  *     </Modal>
  *   );
@@ -171,7 +179,8 @@ export function useModal<T extends CustomModalProps>(
  * @template T - Modal 组件的属性类型
  *
  * @param ModalComponent - Modal 组件
- * @param options - 配置选项
+ * @param input - 配置选项，或每次打开时同步生成本次组件属性的函数。
+ * 请将 afterClose 透传给 Modal，以便在关闭动画结束后卸载。
  *
  * @returns 打开 Modal 的函数
  *
@@ -186,20 +195,25 @@ export function useModal<T extends CustomModalProps>(
  *   );
  * }
  */
-export function useGlobalModal<T extends CustomModalProps>(
+export function useGlobalModal<
+  T extends CustomModalProps,
+  Creator extends OptionalCreator<T> = OptionalCreator<T>,
+>(
   ModalComponent: React.FC<T>,
-  options?: UseModalOptions<T>,
-): OverlayOpener<T> {
+  ...input: GlobalInput<UseModalOptions<T>, Creator>
+): GlobalOpener<Creator, OverlayOpener<T>> {
+  const { options, createProps } = splitGlobalInput(input);
   const context = useAntdOverlayContext();
   const propsAdapter = useMemo(
     () => createModalPropsAdapter<T>(context?.defaultModalProps),
     [context?.defaultModalProps],
   );
-  return useGlobalOverlay(ModalComponent, {
+  const open = useGlobalOverlayBase(ModalComponent, {
     ...options,
     keyPrefix: 'use-modal',
     propsAdapter,
   } as UseOverlayOptions<T>);
+  return useGlobalOpener(open, createProps);
 }
 
 /**
@@ -236,7 +250,9 @@ export function useGlobalModal<T extends CustomModalProps>(
 export function generateUseModalHook<T extends CustomModalProps>(ModalComponent: React.FC<T>) {
   return {
     useModal: (options?: UseModalOptions<T>) => useModal(ModalComponent, options),
-    useGlobalModal: (options?: UseModalOptions<T>) => useGlobalModal(ModalComponent, options),
+    useGlobalModal: <Creator extends OptionalCreator<T> = OptionalCreator<T>>(
+      ...input: GlobalInput<UseModalOptions<T>, Creator>
+    ) => useGlobalModal<T, Creator>(ModalComponent, ...input),
   };
 }
 

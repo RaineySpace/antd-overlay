@@ -15,11 +15,13 @@
 
 import React, { useEffect, useMemo, useRef } from 'react';
 
+import { GlobalInput, GlobalOpener, OptionalCreator, useGlobalOpener } from './globalOpener';
 import {
   CustomOverlayProps,
   InternalOverlayProps,
   UseOverlayOptions,
-  useGlobalOverlay,
+  resolveOverlayOptions,
+  useGlobalOverlayBase,
   useOverlay,
   wrapCustomOk,
 } from './useOverlay';
@@ -53,6 +55,9 @@ export type PromiseOverlayOpener<T extends CustomOverlayProps, V = CustomOkValue
  * usePromiseOverlay 的配置选项（与 useOverlay 完全一致）
  */
 export type UsePromiseOverlayOptions<T extends CustomOverlayProps> = UseOverlayOptions<T>;
+
+/** @internal 将创建属性时的异常交给本次调用方，保留上次打开的 Promise。 */
+export const rejectOpen = (error: unknown) => Promise.reject(error);
 
 /**
  * @internal propsAdapter 的函数签名
@@ -146,9 +151,7 @@ const withPromiseAdapter = <T extends CustomOverlayProps>(
   return (props, state) => {
     const inner = innerAdapter(props, state);
 
-    const innerCustomOk = inner.customOk as
-      | ((value: CustomOkValue<T>) => unknown)
-      | undefined;
+    const innerCustomOk = inner.customOk as ((value: CustomOkValue<T>) => unknown) | undefined;
     const innerCustomClose = inner.customClose;
 
     return {
@@ -276,8 +279,25 @@ export function usePromiseOverlay<T extends CustomOverlayProps>(
  *
  * 与 usePromiseOverlay 等价，但 holder 自动挂载到 AntdOverlayProvider。
  * 必须在 AntdOverlayProvider 内部使用。
+ *
+ * @param input - 配置选项，或每次打开时同步生成本次组件属性的函数。
+ * 函数写法默认关闭即卸载。自定义动画可通过 generateUsePromiseOverlayHook 预设 propsAdapter 和 animation。
+ * 生成失败时返回被拒绝的 Promise，不抢占上次调用。
  */
-export function useGlobalPromiseOverlay<T extends CustomOverlayProps>(
+export function useGlobalPromiseOverlay<
+  T extends CustomOverlayProps,
+  Creator extends OptionalCreator<T> = OptionalCreator<T>,
+>(
+  OverlayComponent: React.FC<T>,
+  ...input: GlobalInput<UsePromiseOverlayOptions<T>, Creator>
+): GlobalOpener<Creator, PromiseOverlayOpener<T>> {
+  const { options, createProps } = resolveOverlayOptions<T, Creator>(input);
+  const open = useGlobalPromiseOverlayBase(OverlayComponent, options);
+  return useGlobalOpener(open, createProps, rejectOpen);
+}
+
+/** @internal 供专用适配器复用，接收已解析的对象选项。 */
+export function useGlobalPromiseOverlayBase<T extends CustomOverlayProps>(
   OverlayComponent: React.FC<T>,
   options: UsePromiseOverlayOptions<T> = {},
 ): PromiseOverlayOpener<T> {
@@ -295,7 +315,7 @@ export function useGlobalPromiseOverlay<T extends CustomOverlayProps>(
   );
 
   // useGlobalOverlay 内部会校验 AntdOverlayProvider，缺失时抛 PROVIDER_REQUIRED。
-  const openOverlay = useGlobalOverlay<T>(OverlayComponent, {
+  const openOverlay = useGlobalOverlayBase<T>(OverlayComponent, {
     ...rest,
     propsAdapter: wrappedAdapter,
   } as UseOverlayOptions<T>);
@@ -328,17 +348,20 @@ export function generateUsePromiseOverlayHook<T extends CustomOverlayProps>(
   OverlayComponent: React.FC<T>,
   defaultOptions?: UsePromiseOverlayOptions<T>,
 ) {
+  function useBound<Creator extends OptionalCreator<T> = OptionalCreator<T>>(
+    ...input: GlobalInput<UsePromiseOverlayOptions<T>, Creator>
+  ): GlobalOpener<Creator, PromiseOverlayOpener<T>> {
+    const { options, createProps } = resolveOverlayOptions<T, Creator>(input, defaultOptions);
+    const open = useGlobalPromiseOverlayBase(OverlayComponent, options);
+    return useGlobalOpener(open, createProps, rejectOpen);
+  }
+
   return {
     usePromiseOverlay: (options?: UsePromiseOverlayOptions<T>) =>
       usePromiseOverlay(OverlayComponent, {
         ...defaultOptions,
         ...options,
       } as UsePromiseOverlayOptions<T>),
-    useGlobalPromiseOverlay: (options?: UsePromiseOverlayOptions<T>) =>
-      useGlobalPromiseOverlay(OverlayComponent, {
-        ...defaultOptions,
-        ...options,
-      } as UsePromiseOverlayOptions<T>),
+    useGlobalPromiseOverlay: useBound,
   };
 }
-

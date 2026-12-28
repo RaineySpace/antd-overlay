@@ -19,10 +19,18 @@ export const BasicTourDemo: React.FC = () => {
     placement: 'bottom',
   });
 
-  const openGlobalTour = useGlobalTour(GuidedTour, {
+  // Tour 没有关闭动画结束回调，默认关闭即卸载。
+  const openGlobalTour = useGlobalTour(GuidedTour, (title: string) => ({
     mask: true,
     placement: 'bottom',
-  });
+    steps: [
+      {
+        title,
+        description: 'This Tour is mounted by AntdOverlayProvider.',
+        target: () => globalTargetRef.current as HTMLButtonElement,
+      },
+    ],
+  }));
 
   return (
     <Space>
@@ -42,20 +50,7 @@ export const BasicTourDemo: React.FC = () => {
       >
         Open Local Tour
       </Button>
-      <Button
-        ref={globalTargetRef}
-        onClick={() =>
-          openGlobalTour({
-            steps: [
-              {
-                title: 'Basic useGlobalTour Demo',
-                description: 'This Tour is mounted by AntdOverlayProvider.',
-                target: () => globalTargetRef.current as HTMLButtonElement,
-              },
-            ],
-          })
-        }
-      >
+      <Button ref={globalTargetRef} onClick={() => openGlobalTour('Basic useGlobalTour Demo')}>
         Open Global Tour
       </Button>
       {holder}

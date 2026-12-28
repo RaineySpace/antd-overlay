@@ -12,6 +12,7 @@ const ConfirmModal: React.FC<ConfirmModalProps> = ({
   open,
   customClose,
   customOk,
+  afterClose,
   placeholder,
   ...props
 }) => {
@@ -22,6 +23,7 @@ const ConfirmModal: React.FC<ConfirmModalProps> = ({
       open={open}
       title="Basic useModal Demo"
       onCancel={customClose}
+      afterClose={afterClose}
       onOk={() => customOk?.({ value })}
       {...props}
     >
@@ -45,29 +47,18 @@ export const BasicModalDemo: React.FC = () => {
     },
   });
 
-  const openGlobalModal = useGlobalModal(ConfirmModal, {
+  const openGlobalModal = useGlobalModal(ConfirmModal, (placeholder: string) => ({
     title: 'Global Title',
+    placeholder,
     customOk: ({ value }) => {
       setResult(value);
     },
-  });
+  }));
 
   return (
     <Space>
-      <Button
-        onClick={() =>
-          openModal()
-        }
-      >
-        Open Local Modal
-      </Button>
-      <Button
-        onClick={() =>
-          openGlobalModal({
-            placeholder: 'This placeholder comes from open()',
-          })
-        }
-      >
+      <Button onClick={() => openModal()}>Open Local Modal</Button>
+      <Button onClick={() => openGlobalModal('This placeholder comes from open()')}>
         Open Global Modal
       </Button>
       {holder}
@@ -77,4 +68,3 @@ export const BasicModalDemo: React.FC = () => {
 };
 
 export default BasicModalDemo;
-

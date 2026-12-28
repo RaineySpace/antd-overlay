@@ -20,15 +20,22 @@
  * └─────────────────────────────────────────────────────────┘
  *
  * @example
- * // 直接使用 useOverlay（不推荐，建议使用 useModal/useDrawer）
+ * // 没有动画结束通知的通用覆盖层
  * const [openOverlay, holder] = useOverlay(MyOverlayComponent, {
- *   propsAdapter: (props, state) => ({ ...props, visible: state.open }),
+ *   animation: false,
  * });
  */
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useAntdOverlayContext } from './AntdOverlayContext';
+import {
+  GlobalInput,
+  GlobalOpener,
+  OptionalCreator,
+  splitGlobalInput,
+  useGlobalOpener,
+} from './globalOpener';
 
 // ============================================================================
 // 类型定义
@@ -109,7 +116,7 @@ type InternalProps<T extends CustomOverlayProps> = InternalOverlayProps<T>;
 export interface OverlayController<T extends CustomOverlayProps> {
   /**
    * 更新覆盖层的属性
-   * @param props - 新的属性对象，会完全替换之前的属性
+   * @param props - 新的属性对象，与之前已保存的属性浅合并
    */
   readonly update: (props: InternalProps<T>) => void;
   /**
@@ -492,7 +499,7 @@ function useOverlayState<T extends CustomOverlayProps>(
  * - useGlobalOverlay: 自动挂载到 AntdOverlayProvider
  *
  * 实现原理：
- * 1. 内部调用 useOverlay 获取 openOverlay 和 contextHolder
+ * 1. 内部调用 useOverlayState 获取 openOverlay、contextHolder 和 renderEnable
  * 2. 使用 useEffect 将 contextHolder 注册到全局容器
  * 3. 组件卸载时自动从全局容器移除
  *
@@ -502,7 +509,8 @@ function useOverlayState<T extends CustomOverlayProps>(
  * @template T - 覆盖层组件的属性类型
  *
  * @param OverlayComponent - 覆盖层组件
- * @param options - 配置选项
+ * @param input - 配置选项，或每次打开时同步生成本次组件属性的函数。
+ * 函数写法默认关闭即卸载。自定义动画可通过 generateUseOverlayHook 预设 propsAdapter 和 animation。
  *
  * @returns 打开覆盖层的函数（无需再渲染 holder）
  *
@@ -518,7 +526,7 @@ function useOverlayState<T extends CustomOverlayProps>(
  *
  * // 2. 在任意组件中使用
  * function AnyComponent() {
- *   const openOverlay = useGlobalOverlay(MyOverlay);
+ *   const openOverlay = useGlobalOverlay(MyOverlay, { animation: false });
  *
  *   return (
  *     <button onClick={() => openOverlay({ data: someData })}>
@@ -527,9 +535,22 @@ function useOverlayState<T extends CustomOverlayProps>(
  *   );
  * }
  */
-export function useGlobalOverlay<T extends CustomOverlayProps>(
+export function useGlobalOverlay<
+  T extends CustomOverlayProps,
+  Creator extends OptionalCreator<T> = OptionalCreator<T>,
+>(
   OverlayComponent: React.FC<T>,
-  options?: UseOverlayOptions<T>,
+  ...input: GlobalInput<UseOverlayOptions<T>, Creator>
+): GlobalOpener<Creator, OverlayOpener<T>> {
+  const { options, createProps } = resolveOverlayOptions<T, Creator>(input);
+  const open = useGlobalOverlayBase(OverlayComponent, options);
+  return useGlobalOpener(open, createProps);
+}
+
+/** @internal 供专用适配器复用，接收已解析的对象选项。 */
+export function useGlobalOverlayBase<T extends CustomOverlayProps>(
+  OverlayComponent: React.FC<T>,
+  options: UseOverlayOptions<T> = {},
 ): OverlayOpener<T> {
   // 获取全局容器的注册/注销方法
   const context = useAntdOverlayContext();
@@ -559,6 +580,19 @@ export function useGlobalOverlay<T extends CustomOverlayProps>(
 
   // 仅返回 openOverlay，holder 已自动挂载
   return openOverlay;
+}
+
+/** @internal 默认适配器没有动画结束通知，Promise 版也要在包装适配器前判断。 */
+export function resolveOverlayOptions<
+  T extends CustomOverlayProps,
+  Creator extends OptionalCreator<T>,
+>(input: GlobalInput<UseOverlayOptions<T>, Creator>, defaults?: UseOverlayOptions<T>) {
+  const { options, createProps } = splitGlobalInput(input);
+  const merged = defaults ? { ...defaults, ...options } : options;
+  if (createProps && !merged?.propsAdapter) {
+    return { options: { ...merged, animation: false } as UseOverlayOptions<T>, createProps };
+  }
+  return { options: merged, createProps };
 }
 
 // ============================================================================
@@ -598,6 +632,14 @@ export function generateUseOverlayHook<T extends CustomOverlayProps>(
   OverlayComponent: React.FC<T>,
   defaultOptions?: UseOverlayOptions<T>,
 ) {
+  function useBound<Creator extends OptionalCreator<T> = OptionalCreator<T>>(
+    ...input: GlobalInput<UseOverlayOptions<T>, Creator>
+  ): GlobalOpener<Creator, OverlayOpener<T>> {
+    const { options, createProps } = resolveOverlayOptions<T, Creator>(input, defaultOptions);
+    const open = useGlobalOverlayBase(OverlayComponent, options);
+    return useGlobalOpener(open, createProps);
+  }
+
   return {
     /**
      * 绑定了特定组件的 useOverlay
@@ -608,9 +650,8 @@ export function generateUseOverlayHook<T extends CustomOverlayProps>(
 
     /**
      * 绑定了特定组件的 useGlobalOverlay
-     * @param options - 配置选项，会与 defaultOptions 合并
+     * @param input - 补充工厂选项，或提供每次打开时生成组件属性的函数
      */
-    useGlobalOverlay: (options?: UseOverlayOptions<T>) =>
-      useGlobalOverlay(OverlayComponent, { ...defaultOptions, ...options } as UseOverlayOptions<T>),
+    useGlobalOverlay: useBound,
   };
 }

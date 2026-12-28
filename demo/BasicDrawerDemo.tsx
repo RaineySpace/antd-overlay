@@ -8,9 +8,14 @@ interface InfoDrawerProps extends CustomDrawerProps<void> {
   title?: string;
 }
 
-const InfoDrawer: React.FC<InfoDrawerProps> = ({ open, customClose, title }) => {
+const InfoDrawer: React.FC<InfoDrawerProps> = ({ open, customClose, title, afterOpenChange }) => {
   return (
-    <Drawer open={open} onClose={customClose} title={title ?? 'Basic useDrawer Demo'}>
+    <Drawer
+      open={open}
+      onClose={customClose}
+      afterOpenChange={afterOpenChange}
+      title={title ?? 'Basic useDrawer Demo'}
+    >
       <p>This is a basic drawer demo based on useDrawer.</p>
     </Drawer>
   );
@@ -38,4 +43,3 @@ export const BasicDrawerDemo: React.FC = () => {
 };
 
 export default BasicDrawerDemo;
-

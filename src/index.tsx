@@ -37,6 +37,7 @@
  *   open,
  *   customClose,
  *   customOk,
+ *   afterClose,
  *   initialValue,
  * }) => {
  *   const [value, setValue] = useState(initialValue);
@@ -45,6 +46,7 @@
  *     <Modal
  *       open={open}
  *       onCancel={customClose}
+ *       afterClose={afterClose}
  *       onOk={() => customOk?.({ result: value })}
  *     >
  *       <Input value={value} onChange={(e) => setValue(e.target.value)} />

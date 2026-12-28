@@ -59,13 +59,7 @@ const ModalPanel: React.FC<
   }
 > = ({ open, customClose, customOk, title, ...rest }) => {
   return (
-    <Modal
-      open={open}
-      title={title}
-      onCancel={customClose}
-      onOk={() => customOk?.()}
-      {...rest}
-    >
+    <Modal open={open} title={title} onCancel={customClose} onOk={() => customOk?.()} {...rest}>
       <Typography.Paragraph style={{ marginBottom: 0 }}>
         点击 OK 会触发 async customOk。失败时应保持打开。
       </Typography.Paragraph>
@@ -80,7 +74,9 @@ const DrawerPanel: React.FC<
 > = ({ open, customClose, customOk, title, ...rest }) => {
   return (
     <Drawer open={open} title={title} onClose={customClose} {...rest}>
-      <Typography.Paragraph>点击 Confirm 会触发 async customOk。失败时应保持打开。</Typography.Paragraph>
+      <Typography.Paragraph>
+        点击 Confirm 会触发 async customOk。失败时应保持打开。
+      </Typography.Paragraph>
       <Space>
         <Button onClick={customClose}>Cancel</Button>
         <Button

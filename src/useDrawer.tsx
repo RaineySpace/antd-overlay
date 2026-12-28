@@ -26,9 +26,16 @@ import { useMemo } from 'react';
 
 import { useAntdOverlayContext, DefaultDrawerProps } from './AntdOverlayContext';
 import {
+  GlobalInput,
+  GlobalOpener,
+  OptionalCreator,
+  splitGlobalInput,
+  useGlobalOpener,
+} from './globalOpener';
+import {
   CustomOverlayProps,
   OverlayOpener,
-  useGlobalOverlay,
+  useGlobalOverlayBase,
   useOverlay,
   UseOverlayOptions,
   wrapCustomOk,
@@ -46,9 +53,10 @@ import {
  *   open,
  *   customClose,
  *   customOk,
+ *   afterOpenChange,
  * }) => {
  *   return (
- *     <Drawer open={open} onClose={customClose}>
+ *     <Drawer open={open} onClose={customClose} afterOpenChange={afterOpenChange}>
  *       <Button onClick={() => customOk?.({ id: 1 })}>确认</Button>
  *     </Drawer>
  *   );
@@ -167,7 +175,8 @@ export function useDrawer<T extends CustomDrawerProps>(
  * @template T - Drawer 组件的属性类型
  *
  * @param DrawerComponent - Drawer 组件
- * @param options - 配置选项
+ * @param input - 配置选项，或每次打开时同步生成本次组件属性的函数。
+ * 请将 afterOpenChange 透传给 Drawer，在收到 false 时完成卸载。
  *
  * @returns 打开 Drawer 的函数
  *
@@ -182,20 +191,25 @@ export function useDrawer<T extends CustomDrawerProps>(
  *   );
  * }
  */
-export function useGlobalDrawer<T extends CustomDrawerProps>(
+export function useGlobalDrawer<
+  T extends CustomDrawerProps,
+  Creator extends OptionalCreator<T> = OptionalCreator<T>,
+>(
   DrawerComponent: React.FC<T>,
-  options?: UseDrawerOptions<T>,
-): OverlayOpener<T> {
+  ...input: GlobalInput<UseDrawerOptions<T>, Creator>
+): GlobalOpener<Creator, OverlayOpener<T>> {
+  const { options, createProps } = splitGlobalInput(input);
   const context = useAntdOverlayContext();
   const propsAdapter = useMemo(
     () => createDrawerPropsAdapter<T>(context?.defaultDrawerProps),
     [context?.defaultDrawerProps],
   );
-  return useGlobalOverlay(DrawerComponent, {
+  const open = useGlobalOverlayBase(DrawerComponent, {
     ...options,
     keyPrefix: 'use-drawer',
     propsAdapter,
   } as UseOverlayOptions<T>);
+  return useGlobalOpener(open, createProps);
 }
 
 /**
@@ -232,7 +246,9 @@ export function useGlobalDrawer<T extends CustomDrawerProps>(
 export function generateUseDrawerHook<T extends CustomDrawerProps>(DrawerComponent: React.FC<T>) {
   return {
     useDrawer: (options?: UseDrawerOptions<T>) => useDrawer(DrawerComponent, options),
-    useGlobalDrawer: (options?: UseDrawerOptions<T>) => useGlobalDrawer(DrawerComponent, options),
+    useGlobalDrawer: <Creator extends OptionalCreator<T> = OptionalCreator<T>>(
+      ...input: GlobalInput<UseDrawerOptions<T>, Creator>
+    ) => useGlobalDrawer<T, Creator>(DrawerComponent, ...input),
   };
 }
 

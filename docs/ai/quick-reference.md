@@ -16,8 +16,8 @@ interface ConfirmModalProps extends CustomModalProps<void> {
   titleText: string;
 }
 
-const ConfirmModal: React.FC<ConfirmModalProps> = ({ open, customClose, customOk, titleText }) => (
-  <Modal open={open} title={titleText} onCancel={customClose} onOk={() => customOk?.()}>
+const ConfirmModal: React.FC<ConfirmModalProps> = ({ open, customClose, customOk, titleText, afterClose }) => (
+  <Modal open={open} title={titleText} onCancel={customClose} onOk={() => customOk?.()} afterClose={afterClose}>
     Confirm?
   </Modal>
 );
@@ -35,6 +35,28 @@ function Page() {
   return <button onClick={() => openConfirm({ titleText: 'Delete item' })}>Open</button>;
 }
 ```
+
+### 按业务参数打开
+
+```tsx
+function useConfirmDelete(account: string) {
+  return useGlobalModal(ConfirmModal, (id: string) => ({
+    titleText: `删除 ${id}？`,
+    customOk: () => deleteItem(account, id),
+  }));
+}
+
+// 在 Provider 内的组件中调用，openDelete 可直接传给 React.memo 子组件。
+function DeleteButton({ account }: { account: string }) {
+  const openDelete = useConfirmDelete(account);
+  return <button onClick={() => openDelete('u1')}>删除</button>;
+}
+```
+
+- `useGlobalModal`、`useGlobalDrawer`、`useGlobalTour`、`useGlobalOverlay` 以及 `useGlobalPromiseModal`、`useGlobalPromiseDrawer`、`useGlobalPromiseOverlay` 均支持 `(Component, createProps)`。工厂绑定组件后的全局入口传 `(createProps)`。局部 Hook 仍传对象选项。
+- 返回函数引用稳定，参数列表继承自 `createProps`。每次打开同步生成一次 `InternalOverlayProps<T>`，必须包含组件必填属性。`customOk` 可以捕获打开时的账号和参数。普通版返回控制器，Promise 版返回 `Promise<CustomOkValue<T> | undefined>`。
+- Modal 透传 `afterClose`，Drawer 透传 `afterOpenChange`。`createProps` 只生成组件属性。需要配置 `animation` 或 `defaultProps` 时仍使用对象选项。
+- 通用 Overlay 通过 `generateUseOverlayHook` 或 `generateUsePromiseOverlayHook` 预设 `propsAdapter` 和 `animation`，在关闭动画结束时调用 `state.onAnimationEnd()`。无自定义适配器的通用 Overlay 和 Tour 都没有动画结束通知，函数写法总是关闭即卸载。
 
 ## 2) 局部调用（需要 holder）
 
@@ -71,7 +93,7 @@ controller.close();
 
 ## 5) 最小规则清单
 
-- 使用 `useGlobalModal/useGlobalDrawer/useGlobalTour/useGlobalOverlay` 时，必须存在 `AntdOverlayProvider`
+- 任何全局 Hook 都必须在 `AntdOverlayProvider` 中使用
 - 自定义组件需要消费 `open` 与 `customClose`
 - 覆盖层确认动作优先通过 `customOk` 触发，避免自行关闭与业务状态不同步
 
@@ -123,8 +145,8 @@ interface ConfirmModalProps extends CustomModalProps<{ value: string }> {
   initialValue?: string;
 }
 
-const ConfirmModal: React.FC<ConfirmModalProps> = ({ open, customClose, customOk, initialValue }) => (
-  <Modal open={open} onCancel={customClose} onOk={() => customOk?.({ value: initialValue ?? '' })}>
+const ConfirmModal: React.FC<ConfirmModalProps> = ({ open, customClose, customOk, initialValue, afterClose }) => (
+  <Modal open={open} afterClose={afterClose} onCancel={customClose} onOk={() => customOk?.({ value: initialValue ?? '' })}>
     confirm
   </Modal>
 );
@@ -148,3 +170,4 @@ function Page() {
 - 任意非 OK 关闭路径（`customClose` / 蒙层 / 取消按钮 / 组件卸载 / 同实例再次 open 抢占）→ Promise resolve `undefined`
 - `customOk` 抛错或 Promise reject → Promise 以同一错误 reject，覆盖层保持打开
 - Promise 仅结算一次（幂等）；解析时机为决策时刻，不等待关闭动画
+- 全局函数重载的 `createProps` 抛错时，仅本次 Promise 以原错误拒绝，之前的弹窗与 Promise 保持原状。普通重载同步抛出原错误。

@@ -10,6 +10,9 @@
 - `useGlobalModal`
 - `useGlobalDrawer`
 - `useGlobalTour`
+- `useGlobalPromiseOverlay`
+- `useGlobalPromiseModal`
+- `useGlobalPromiseDrawer`
 
 以上 Hook 必须在 `AntdOverlayProvider` 作用域内调用。
 
@@ -37,11 +40,24 @@
 
 ## 行为语义约束
 
+### 全局 Hook 的 createProps 重载
+
+对应契约为 `GLOBAL_CREATE_PROPS` 和 `GLOBAL_CREATE_PROPS_CLOSE`，生成失败的语义码为 `CREATE_PROPS_FAILED`。
+
+- 以上 7 个全局 Hook 都支持 `(Component, createProps)`，绑定组件后的工厂全局入口支持 `(createProps)`。保留原有对象选项，局部 Hook 只接收对象选项。
+- 只有对象选项可省略。函数写法必须传入确定的 `createProps`，不能传入生成函数与对象选项或 `undefined` 的联合类型。
+- `createProps(...args)` 的参数列表决定打开函数的必填、默认、可选和多参数类型。返回值必须满足 `InternalOverlayProps<T>`，包含组件必填属性。结果直接传给 `open(props)`，库不会从中提取 Hook 选项。生成的属性优先于工厂预设的默认属性。
+- 同一实例的打开函数引用稳定，调用时读取最近一次已提交渲染的生成函数。仅在每次打开时执行一次。重渲染、控制器更新和关闭都不重复执行。已生成的回调保留打开时捕获的值。
+- 普通版返回 `OverlayController<T>`，Promise 版返回 `Promise<CustomOkValue<T> | undefined>`。生成抛错时，普通版同步抛出，Promise 版以同一错误拒绝本次调用。两种情况均保留当前覆盖层和此前待结算的 Promise。
+
 ### 全局 holder 生命周期与 Context
 
 - 全局 Hook（包括 Promise 版本）未打开时不向 Provider 注册空 holder，每次调用仍拥有独立状态
 - 以 `renderEnable` 决定注册；`open=false` 的关闭动画期间保留 holder，动画结束后再移除
 - `animation: false` 或调用方卸载时移除对应 holder
+- Modal 透传 `afterClose`，Drawer 透传 `afterOpenChange`，只有 `afterOpenChange(false)` 完成关闭。漏传可能导致隐藏后仍保留组件和 holder。两者的函数重载均等待关闭动画。需要立即卸载时可使用对象选项 `{ animation: false }`。
+- 通用 Overlay 和 Promise Overlay 的函数重载通过工厂预设 `propsAdapter` 和 `keyPrefix`。有自定义适配器时遵循工厂的 `animation` 配置，开启动画需接通 `state.onAnimationEnd`。
+- Tour 与没有自定义适配器的通用 Overlay 缺少动画结束通知，函数重载关闭即卸载。原对象选项和局部 Hook 的规则不变，通用 Overlay 仍默认等待动画。
 - 内部 Hook 只订阅注册方法和默认配置，holder 变化不通过 Context 强制重渲染其他调用方；默认配置变化仍会通知调用方
 - `holders` 仅由 Provider 内部维护，不包含尚未打开或已完成关闭的全局 Hook 的空占位节点
 - `useAntdOverlayContext` 仅供内部使用；Context、注册方法及内部辅助 Hook 均不通过包入口导出，不要在业务代码中直接访问
@@ -83,7 +99,7 @@
 
 - `PROMISE_RESOLVES_WITH_INPUT` — 解析值为 customOk 入参，不是返回值
 - `PROMISE_RESOLVED_ON_CLOSE` — 任意非 OK 关闭 → resolve(undefined)，不 reject
-- `PROMISE_PREEMPTED_BY_REOPEN` — 再次 open 抢占式 resolve 前一个 Promise
+- `PROMISE_PREEMPTED_BY_REOPEN` — 再次 open 抢占式 resolve 前一个 Promise，函数重载在属性生成成功后才抢占
 - `CUSTOM_OK_REJECTED` — customOk 抛错 / reject 透传，覆盖层不关闭
 
 ### AI 易错点

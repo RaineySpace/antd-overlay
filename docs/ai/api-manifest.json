@@ -42,6 +42,13 @@
       "name": "useGlobalModal",
       "kind": "hook",
       "signature": "useGlobalModal<T>(Component, options?) => openModal",
+      "overloads": [
+        {
+          "signature": "useGlobalModal(Component, createProps)",
+          "createProps": "(...args: Args) => InternalOverlayProps<T>",
+          "returns": "(...args: Args) => OverlayController<T>"
+        }
+      ],
       "params": [
         { "name": "Component", "required": true, "type": "React.FC<T extends CustomModalProps>" },
         { "name": "options", "required": false, "type": "UseModalOptions<T>" }
@@ -78,6 +85,13 @@
       "name": "useGlobalDrawer",
       "kind": "hook",
       "signature": "useGlobalDrawer<T>(Component, options?) => openDrawer",
+      "overloads": [
+        {
+          "signature": "useGlobalDrawer(Component, createProps)",
+          "createProps": "(...args: Args) => InternalOverlayProps<T>",
+          "returns": "(...args: Args) => OverlayController<T>"
+        }
+      ],
       "params": [
         { "name": "Component", "required": true, "type": "React.FC<T extends CustomDrawerProps>" },
         { "name": "options", "required": false, "type": "UseDrawerOptions<T>" }
@@ -114,6 +128,13 @@
       "name": "useGlobalTour",
       "kind": "hook",
       "signature": "useGlobalTour<T>(Component, options?) => openTour",
+      "overloads": [
+        {
+          "signature": "useGlobalTour(Component, createProps)",
+          "createProps": "(...args: Args) => InternalOverlayProps<T>",
+          "returns": "(...args: Args) => OverlayController<T>"
+        }
+      ],
       "params": [
         { "name": "Component", "required": true, "type": "React.FC<T extends CustomTourProps>" },
         { "name": "options", "required": false, "type": "UseTourOptions<T>" }
@@ -145,6 +166,13 @@
       "name": "useGlobalOverlay",
       "kind": "hook",
       "signature": "useGlobalOverlay<T>(Component, options?) => openOverlay",
+      "overloads": [
+        {
+          "signature": "useGlobalOverlay(Component, createProps)",
+          "createProps": "(...args: Args) => InternalOverlayProps<T>",
+          "returns": "(...args: Args) => OverlayController<T>"
+        }
+      ],
       "params": [
         { "name": "Component", "required": true, "type": "React.FC<T extends CustomOverlayProps>" },
         { "name": "options", "required": false, "type": "UseOverlayOptions<T>" }
@@ -166,7 +194,7 @@
       "params": [
         { "name": "Component", "required": true, "type": "React.FC<T extends CustomModalProps>" }
       ],
-      "returns": "{ useModal(options?), useGlobalModal(options?) }",
+      "returns": "{ useModal(options?), useGlobalModal(options?), useGlobalModal(createProps) }",
       "preconditions": [],
       "failureScenarios": [],
       "recommendedDoc": "README.md"
@@ -178,7 +206,7 @@
       "params": [
         { "name": "Component", "required": true, "type": "React.FC<T extends CustomDrawerProps>" }
       ],
-      "returns": "{ useDrawer(options?), useGlobalDrawer(options?) }",
+      "returns": "{ useDrawer(options?), useGlobalDrawer(options?), useGlobalDrawer(createProps) }",
       "preconditions": [],
       "failureScenarios": [],
       "recommendedDoc": "README.md"
@@ -190,7 +218,7 @@
       "params": [
         { "name": "Component", "required": true, "type": "React.FC<T extends CustomTourProps>" }
       ],
-      "returns": "{ useTour(options?), useGlobalTour(options?) }",
+      "returns": "{ useTour(options?), useGlobalTour(options?), useGlobalTour(createProps) }",
       "preconditions": [],
       "failureScenarios": [],
       "recommendedDoc": "README.md"
@@ -203,7 +231,7 @@
         { "name": "Component", "required": true, "type": "React.FC<T extends CustomOverlayProps>" },
         { "name": "defaultOptions", "required": false, "type": "UseOverlayOptions<T>" }
       ],
-      "returns": "{ useOverlay(options?), useGlobalOverlay(options?) }",
+      "returns": "{ useOverlay(options?), useGlobalOverlay(options?), useGlobalOverlay(createProps) }",
       "preconditions": [],
       "failureScenarios": [],
       "recommendedDoc": "README.md"
@@ -230,6 +258,13 @@
       "name": "useGlobalPromiseOverlay",
       "kind": "hook",
       "signature": "useGlobalPromiseOverlay<T>(Component, options?) => openPromise",
+      "overloads": [
+        {
+          "signature": "useGlobalPromiseOverlay(Component, createProps)",
+          "createProps": "(...args: Args) => InternalOverlayProps<T>",
+          "returns": "(...args: Args) => Promise<CustomOkValue<T> | undefined>"
+        }
+      ],
       "params": [
         { "name": "Component", "required": true, "type": "React.FC<T extends CustomOverlayProps>" },
         { "name": "options", "required": false, "type": "UsePromiseOverlayOptions<T>" }
@@ -256,7 +291,7 @@
         { "name": "Component", "required": true, "type": "React.FC<T extends CustomOverlayProps>" },
         { "name": "defaultOptions", "required": false, "type": "UsePromiseOverlayOptions<T>" }
       ],
-      "returns": "{ usePromiseOverlay(options?), useGlobalPromiseOverlay(options?) }",
+      "returns": "{ usePromiseOverlay(options?), useGlobalPromiseOverlay(options?), useGlobalPromiseOverlay(createProps) }",
       "preconditions": [],
       "failureScenarios": [],
       "recommendedDoc": "README.md"
@@ -287,6 +322,13 @@
       "name": "useGlobalPromiseModal",
       "kind": "hook",
       "signature": "useGlobalPromiseModal<T>(Component, options?) => openPromise",
+      "overloads": [
+        {
+          "signature": "useGlobalPromiseModal(Component, createProps)",
+          "createProps": "(...args: Args) => InternalOverlayProps<T>",
+          "returns": "(...args: Args) => Promise<CustomOkValue<T> | undefined>"
+        }
+      ],
       "params": [
         { "name": "Component", "required": true, "type": "React.FC<T extends CustomModalProps>" },
         { "name": "options", "required": false, "type": "UsePromiseModalOptions<T>" }
@@ -312,7 +354,7 @@
       "params": [
         { "name": "Component", "required": true, "type": "React.FC<T extends CustomModalProps>" }
       ],
-      "returns": "{ usePromiseModal(options?), useGlobalPromiseModal(options?) }",
+      "returns": "{ usePromiseModal(options?), useGlobalPromiseModal(options?), useGlobalPromiseModal(createProps) }",
       "preconditions": [],
       "failureScenarios": [],
       "recommendedDoc": "README.md"
@@ -343,6 +385,13 @@
       "name": "useGlobalPromiseDrawer",
       "kind": "hook",
       "signature": "useGlobalPromiseDrawer<T>(Component, options?) => openPromise",
+      "overloads": [
+        {
+          "signature": "useGlobalPromiseDrawer(Component, createProps)",
+          "createProps": "(...args: Args) => InternalOverlayProps<T>",
+          "returns": "(...args: Args) => Promise<CustomOkValue<T> | undefined>"
+        }
+      ],
       "params": [
         { "name": "Component", "required": true, "type": "React.FC<T extends CustomDrawerProps>" },
         { "name": "options", "required": false, "type": "UsePromiseDrawerOptions<T>" }
@@ -368,7 +417,7 @@
       "params": [
         { "name": "Component", "required": true, "type": "React.FC<T extends CustomDrawerProps>" }
       ],
-      "returns": "{ usePromiseDrawer(options?), useGlobalPromiseDrawer(options?) }",
+      "returns": "{ usePromiseDrawer(options?), useGlobalPromiseDrawer(options?), useGlobalPromiseDrawer(createProps) }",
       "preconditions": [],
       "failureScenarios": [],
       "recommendedDoc": "README.md"

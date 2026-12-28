@@ -6,6 +6,7 @@
     "imperative-open-close-overlay",
     "update-overlay-props-via-controller",
     "global-overlay-hosting-via-provider",
+    "stable-global-opener-with-create-props",
     "on-demand-global-holder-registration",
     "isolated-global-holder-context-updates",
     "async-custom-ok-auto-close-on-resolve",
@@ -19,7 +20,15 @@
     },
     {
       "code": "PROVIDER_REQUIRED",
-      "rule": "useGlobalModal/useGlobalDrawer/useGlobalTour/useGlobalOverlay 必须在 AntdOverlayProvider 作用域内调用"
+      "rule": "所有全局 Hook（含三个 Promise 入口和工厂绑定的全局入口）必须在 AntdOverlayProvider 作用域内调用"
+    },
+    {
+      "code": "GLOBAL_CREATE_PROPS",
+      "rule": "7 个全局 Hook 支持 (Component, createProps)，工厂的全局入口支持 (createProps)。只有对象选项可省略，createProps 必须是函数，不能与对象选项或 undefined 组成联合类型。打开函数引用稳定，每次打开时同步执行最近已提交的生成函数一次。返回值为 InternalOverlayProps<T>，直接传给 open(props)，不从中提取 Hook 选项。渲染、更新和关闭均不执行生成函数。普通版返回 OverlayController<T>，Promise 版保留原有结算规则。"
+    },
+    {
+      "code": "GLOBAL_CREATE_PROPS_CLOSE",
+      "rule": "函数重载中 Modal 等待 afterClose，Drawer 等待 afterOpenChange(false)，Tour 关闭即卸载。通用 Overlay 和 Promise Overlay 在未预设自定义适配器时关闭即卸载，有自定义适配器时沿用工厂预设的 animation、propsAdapter 和 keyPrefix。旧对象接口和局部 Hook 保留原有 animation 行为。"
     },
     {
       "code": "OVERLAY_COMPONENT_CONTRACT",
@@ -39,6 +48,12 @@
     }
   ],
   "errorSemantics": [
+    {
+      "code": "CREATE_PROPS_FAILED",
+      "type": "behavior",
+      "trigger": "打开时 createProps 同步抛错",
+      "result": "普通版抛出原错误，Promise 版以原错误拒绝本次调用。已打开的覆盖层和此前未结算的 Promise 保持原状。"
+    },
     {
       "code": "PROVIDER_REQUIRED",
       "type": "runtime-throw",
@@ -66,7 +81,7 @@
     {
       "code": "PROMISE_PREEMPTED_BY_REOPEN",
       "type": "behavior",
-      "trigger": "在前一个 Promise 未结算时再次调用同一 hook 实例的 openPromise",
+      "trigger": "在前一个 Promise 未结算时再次调用同一 Hook 实例的 openPromise，函数重载在属性生成成功后才抢占",
       "result": "前一个 Promise 立即以 undefined resolve，新 Promise 接管"
     }
   ],
@@ -74,6 +89,10 @@
     "globalModal": {
       "providerRequired": true,
       "snippet": "const openModal = useGlobalModal(Component); openModal({ ...props });"
+    },
+    "globalModalWithArgs": {
+      "providerRequired": true,
+      "snippet": "const openModal = useGlobalModal(Component, (id: string) => ({ id })); openModal('u1');"
     },
     "localModal": {
       "providerRequired": false,

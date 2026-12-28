@@ -62,27 +62,62 @@ function Probe(props: ProbeProps) {
   return <span data-overlay={props.owner ?? 0}>{props.title}</span>;
 }
 
-const subjects: Subject[] = [
+type ContactOpener = (id: string, zIndex?: number) => Result;
+type ContactHook = (
+  createProps: (id: string, zIndex?: number) => InternalOverlayProps<ProbeProps>,
+) => ContactOpener;
+
+interface GlobalSubject extends Subject {
+  direct: ContactHook;
+  bound: ContactHook;
+}
+
+const subjects: GlobalSubject[] = [
   {
     name: 'useGlobalOverlay',
+    direct: (create) => useGlobalOverlay(Probe, create),
+    bound: publicApi.generateUseOverlayHook(Probe).useGlobalOverlay,
     useSubject: () => [useGlobalOverlay(Probe, { animation: false }), null],
   },
-  { name: 'useGlobalModal', useSubject: () => [useGlobalModal(Probe), null], animated: true },
-  { name: 'useGlobalDrawer', useSubject: () => [useGlobalDrawer(Probe), null], animated: true },
-  { name: 'useGlobalTour', useSubject: () => [useGlobalTour(Probe), null] },
+  {
+    name: 'useGlobalModal',
+    direct: (create) => useGlobalModal(Probe, create),
+    bound: publicApi.generateUseModalHook(Probe).useGlobalModal,
+    useSubject: () => [useGlobalModal(Probe), null],
+    animated: true,
+  },
+  {
+    name: 'useGlobalDrawer',
+    direct: (create) => useGlobalDrawer(Probe, create),
+    bound: publicApi.generateUseDrawerHook(Probe).useGlobalDrawer,
+    useSubject: () => [useGlobalDrawer(Probe), null],
+    animated: true,
+  },
+  {
+    name: 'useGlobalTour',
+    direct: (create) => useGlobalTour(Probe, create),
+    bound: publicApi.generateUseTourHook(Probe).useGlobalTour,
+    useSubject: () => [useGlobalTour(Probe), null],
+  },
   {
     name: 'useGlobalPromiseOverlay',
+    direct: (create) => useGlobalPromiseOverlay(Probe, create),
+    bound: publicApi.generateUsePromiseOverlayHook(Probe).useGlobalPromiseOverlay,
     useSubject: () => [useGlobalPromiseOverlay(Probe, { animation: false }), null],
     promise: true,
   },
   {
     name: 'useGlobalPromiseModal',
+    direct: (create) => useGlobalPromiseModal(Probe, create),
+    bound: publicApi.generateUsePromiseModalHook(Probe).useGlobalPromiseModal,
     useSubject: () => [useGlobalPromiseModal(Probe), null],
     animated: true,
     promise: true,
   },
   {
     name: 'useGlobalPromiseDrawer',
+    direct: (create) => useGlobalPromiseDrawer(Probe, create),
+    bound: publicApi.generateUsePromiseDrawerHook(Probe).useGlobalPromiseDrawer,
     useSubject: () => [useGlobalPromiseDrawer(Probe), null],
     animated: true,
     promise: true,
@@ -265,6 +300,216 @@ async function checkList(subject: Subject, count: number, strict: boolean) {
     await f.close(1);
     equal(f.holders.size, 0, '剩余实例正常关闭');
     return { rows: count, strict, idleHolders, openHolders, closedHolders, otherRenders };
+  } finally {
+    await f.dispose();
+  }
+}
+
+async function checkCreateProps(subject: GlobalSubject, useContact: ContactHook) {
+  const error = new Error('属性生成失败');
+  const submitError = new Error('确认失败');
+  let calls = 0;
+  let rowRenders = 0;
+  let submitted = '';
+  let refresh!: () => void;
+  let current!: ContactOpener;
+  const ContactRow = React.memo(function ContactRow(_props: { open: ContactOpener }) {
+    rowRenders++;
+    return null;
+  });
+
+  const f = await fixture({
+    name: subject.name,
+    animated: subject.animated,
+    useSubject() {
+      const [tick, setTick] = useState(0);
+      refresh = () => setTick((n) => n + 1);
+      const account = tick < 20 ? 'A' : tick === 20 ? 'B' : 'C';
+      current = useContact((id, zIndex = 7) => {
+        calls++;
+        if (id === 'invalid') throw error;
+        return {
+          zIndex,
+          title: account + '/' + id,
+          payload: { first: 1, second: 2 },
+          customOk: (value) => {
+            if (value === 'throw') throw submitError;
+            if (value === 'reject') return Promise.reject(submitError);
+            submitted = [account, id, value].join('/');
+            return Promise.resolve();
+          },
+        };
+      });
+      // 每次父组件更新都新建行元素，确保由 memo 判断是否复用。
+      return [() => current('u1'), <ContactRow open={current} />];
+    },
+  });
+  try {
+    const first = current;
+    for (let i = 0; i < 20; i++) {
+      await act(refresh);
+      equal(current, first, '内联生成函数变化时 opener 保持稳定');
+    }
+    equal(f.renders[0], 21, '父组件实际完成 20 次更新');
+    equal(rowRenders, 1, '只接收 opener 的 memo 行无额外渲染');
+    equal(calls, 0, '渲染期间不生成属性');
+    equal(f.holderCounts.length, 0, '未打开时不注册 holder');
+
+    let result!: Result;
+    await act(() => {
+      result = first('u1');
+    });
+    equal(result instanceof Promise, !!subject.promise, '保留打开函数的返回类型');
+    equal(calls, 1, '首次打开只生成一次');
+    equal(probe().props.title, 'B/u1', '首次获得的 opener 读取最新账号');
+    equal(probe().props.zIndex, 7, '生成函数的默认参数生效');
+    const instance = probe().instance;
+    await act(refresh);
+    if (!(result instanceof Promise)) {
+      const controller = result;
+      await act(() => controller.update({ payload: { second: 3 } }));
+      equal(probe().props.payload?.first, undefined, '控制器仍浅合并');
+    }
+    equal(calls, 1, '账号变化和 update 不重新生成属性');
+    equal(probe().props.title, 'B/u1', '已打开的属性不随账号变化');
+
+    if (subject.promise) {
+      const failed = first('invalid');
+      assert(failed instanceof Promise, '生成失败仍返回 Promise');
+      equal(await failed.catch((reason) => reason), error, '生成失败以原错误拒绝');
+    } else {
+      let caught: unknown;
+      try {
+        first('invalid');
+      } catch (reason) {
+        caught = reason;
+      }
+      equal(caught, error, '普通 opener 同步抛出原错误');
+    }
+    equal(calls, 2, '生成失败不重试');
+    equal(probe().instance, instance, '生成失败保留原实例');
+    await act(async () => {
+      await probe().props.customOk?.('room');
+    });
+    equal(submitted, 'B/u1/room', '提交使用打开时的账号和联系人');
+    if (result instanceof Promise) equal(await result, 'room', '生成失败不抢占旧 Promise');
+    if (subject.animated) {
+      equal(probe().props.open, false, '关闭时先隐藏');
+      equal(probe().instance, instance, '动画期间保留实例');
+      equal(f.holders.size, 1, '动画期间仍注册 holder');
+      await act(() => probe().props.afterOpenChange?.(true));
+      equal(f.holders.size, 1, '打开动画回调不卸载');
+      await finishAnimation();
+    }
+    equal(f.holders.size, 0, '关闭后清理 holder');
+    equal(calls, 2, '关闭不重新生成属性');
+    await act(() => {
+      result = first('u2', 9);
+    });
+    equal(probe().props.title, 'C/u2', '下次打开使用新账号与联系人');
+    equal(probe().props.zIndex, 9, '打开函数转发全部参数');
+    equal(calls, 3, '再次打开只生成一次');
+    if (!(result instanceof Promise)) {
+      for (const value of ['throw', 'reject']) {
+        let failure: unknown;
+        await act(async () => {
+          try {
+            await probe().props.customOk?.(value);
+          } catch (reason) {
+            failure = reason;
+          }
+        });
+        equal(failure, submitError, '确认失败透传原错误');
+        equal(probe().props.open, true, '确认失败后保持打开');
+      }
+      await act(result.close);
+    } else {
+      await act(() => probe().props.customClose());
+      equal(await result, undefined, '取消不等待动画');
+    }
+    equal(f.holders.size, subject.animated ? 1 : 0, '再次打开仍遵循组件关闭策略');
+    if (subject.animated) await finishAnimation();
+    equal(f.holders.size, 0, '关闭完成后清理 holder');
+    const pending = await f.open();
+    await f.render(0);
+    if (pending.result instanceof Promise)
+      equal(await pending.result, undefined, '卸载结算未完成的 Promise');
+    equal(f.holders.size, 0, '卸载后清理 holder');
+    equal(rowRenders, 1, '生命周期内 opener 保持稳定');
+  } finally {
+    await f.dispose();
+  }
+}
+
+async function checkLayoutOpen(subject: GlobalSubject) {
+  let switchAccount!: () => void;
+  let submitted = '';
+
+  function OpenOnMount({ open }: { open: ContactOpener }) {
+    useLayoutEffect(() => {
+      open('u1');
+    }, [open]);
+    return null;
+  }
+
+  const f = await fixture({
+    name: subject.name,
+    useSubject() {
+      const [account, setAccount] = useState('A');
+      switchAccount = () => setAccount('B');
+      const open = subject.direct((id) => ({
+        title: account + '/' + id,
+        customOk: (value) => {
+          submitted = [account, id, value].join('/');
+        },
+      }));
+      return [() => open('u1'), account === 'B' ? <OpenOnMount open={open} /> : null];
+    },
+  });
+  try {
+    await act(switchAccount);
+    equal(probe().props.title, 'B/u1', '子组件在布局阶段打开时使用本次提交的账号');
+    await act(() => probe().props.customOk?.('room'));
+    equal(submitted, 'B/u1/room', '确认回调也使用本次提交的账号');
+  } finally {
+    await f.dispose();
+  }
+}
+
+async function checkFactoryOptions(promise: boolean, animation: boolean, customAdapter = true) {
+  const options: publicApi.UseOverlayOptions<ProbeProps> = {
+    animation,
+    defaultProps: { title: '默认', zIndex: 7 },
+  };
+  if (customAdapter) {
+    options.propsAdapter = (props, state) => ({
+      ...props,
+      open: state.open,
+      customClose: state.onClose,
+      afterClose: state.onAnimationEnd,
+    });
+  }
+  const usePanel: ContactHook = promise
+    ? publicApi.generateUsePromiseOverlayHook(Probe, options).useGlobalPromiseOverlay
+    : publicApi.generateUseOverlayHook(Probe, options).useGlobalOverlay;
+  const f = await fixture({
+    name: '工厂配置',
+    useSubject() {
+      const open = usePanel((title) => ({ title }));
+      return [() => open('本次'), null];
+    },
+  });
+  try {
+    const { result } = await f.open();
+    equal(probe().props.title, '本次', '生成属性覆盖工厂默认属性');
+    equal(probe().props.zIndex, 7, '保留未覆盖的工厂默认属性');
+    equal(!!probe().props.afterClose, customAdapter, '仅自定义适配器提供动画结束回调');
+    await f.close();
+    if (result instanceof Promise) equal(await result, undefined, '取消不等待卸载');
+    const waitForAnimation = customAdapter && animation;
+    equal(f.holders.size, waitForAnimation ? 1 : 0, '仅启用动画的自定义适配器等待回调');
+    if (waitForAnimation) await finishAnimation();
+    equal(f.holders.size, 0, '关闭完成后清理 holder');
   } finally {
     await f.dispose();
   }
@@ -495,6 +740,93 @@ await run('公开 API 不暴露内部 Context', async () => {
 });
 
 for (const subject of subjects) {
+  await run(subject.name + '：按业务参数打开', () => checkCreateProps(subject, subject.direct));
+  await run(subject.name + '：工厂按业务参数打开', () => checkCreateProps(subject, subject.bound));
+  await run(subject.name + '：切换账号时子组件在布局阶段打开', () => checkLayoutOpen(subject));
+}
+await run('useGlobalModal：生成的同名组件属性不作为 Hook 选项解析', async () => {
+  function CustomModal({
+    animation,
+    defaultProps,
+    ...props
+  }: ProbeProps & {
+    animation?: boolean;
+    defaultProps?: string;
+  }) {
+    return <Probe {...props} title={String(animation) + '/' + defaultProps} />;
+  }
+  const f = await fixture({
+    name: 'useGlobalModal',
+    useSubject() {
+      const open = useGlobalModal(CustomModal, () => ({
+        animation: false,
+        defaultProps: '组件属性',
+      }));
+      return [open, null];
+    },
+  });
+  try {
+    await f.open();
+    equal(probe().props.title, 'false/组件属性', '组件收到完整的生成属性');
+    await f.close();
+    equal(f.holders.size, 1, '组件的 animation 字段不改变 Modal 关闭策略');
+    await finishAnimation();
+    equal(f.holders.size, 0, '等待 afterClose 后卸载');
+  } finally {
+    await f.dispose();
+  }
+});
+for (const useOverlayHook of [useGlobalOverlay<ProbeProps>, useGlobalPromiseOverlay<ProbeProps>]) {
+  await run(useOverlayHook.name + '：旧对象选项保留默认值和动画策略', async () => {
+    const f = await fixture({
+      name: useOverlayHook.name,
+      useSubject() {
+        const open = useOverlayHook(Probe, {
+          title: '顶层',
+          defaultProps: { title: '默认', zIndex: 8 },
+        });
+        return [open, null];
+      },
+    });
+    try {
+      const { result } = await f.open();
+      equal(probe().props.title, '顶层', '旧对象顶层属性优先于 defaultProps');
+      equal(probe().props.zIndex, 8, '旧对象保留其他默认值');
+      await f.close();
+      if (result instanceof Promise) equal(await result, undefined, '取消时结算');
+      equal(probe().props.open, false, '旧对象选项省略 animation 时仍等待结束通知');
+      await f.render(0);
+      equal(f.holders.size, 0, '卸载清理等待中的 holder');
+    } finally {
+      await f.dispose();
+    }
+  });
+}
+for (const promise of [false, true]) {
+  await run(`工厂默认适配器不等待动画：promise=${promise}`, () =>
+    checkFactoryOptions(promise, true, false),
+  );
+  for (const animation of [false, true]) {
+    await run(`工厂自定义适配器：promise=${promise}, animation=${animation}`, () =>
+      checkFactoryOptions(promise, animation),
+    );
+  }
+}
+await run('useGlobalModal：旧对象选项 animation=false 直接卸载', async () => {
+  const f = await fixture({
+    name: 'useGlobalModal',
+    useSubject: () => [useGlobalModal(Probe, { animation: false }), null],
+  });
+  try {
+    await f.open();
+    await f.close();
+    equal(f.holders.size, 0, '旧选项不等待 afterClose');
+  } finally {
+    await f.dispose();
+  }
+});
+
+for (const subject of subjects) {
   await run(`${subject.name}：10,000 个 Item`, () => checkList(subject, 10_000, false));
   await run(`${subject.name}：StrictMode`, () => checkList(subject, 3, true));
   if (subject.promise) await run(`${subject.name}：Promise 语义`, () => checkPromise(subject));
@@ -510,6 +842,26 @@ for (const subject of [
 ]) {
   await run(`${subject.name}：局部 Hook 的 Context 隔离`, () => checkContext(subject));
 }
+// 复用相同的 Promise 和真实动画断言，确保新重载没有改变原有的关闭链路。
+const copyProps = (props: InternalOverlayProps<ProbeProps> = {}) => ({ ...props });
+for (const subject of [
+  {
+    name: 'useGlobalPromiseOverlay',
+    useSubject: () => [useGlobalPromiseOverlay(Probe, copyProps), null] as const,
+  },
+  {
+    name: 'useGlobalPromiseModal',
+    useSubject: () => [useGlobalPromiseModal(Probe, copyProps), null] as const,
+    animated: true,
+  },
+  {
+    name: 'useGlobalPromiseDrawer',
+    useSubject: () => [useGlobalPromiseDrawer(Probe, copyProps), null] as const,
+    animated: true,
+  },
+]) {
+  await run(subject.name + '：函数重载的 Promise 语义', () => checkPromise(subject));
+}
 for (const subject of [
   { name: 'useGlobalModal', useSubject: () => [useGlobalModal(AnimatedModal), null] as const },
   { name: 'useGlobalDrawer', useSubject: () => [useGlobalDrawer(AnimatedDrawer), null] as const },
@@ -520,6 +872,23 @@ for (const subject of [
   {
     name: 'useGlobalPromiseDrawer',
     useSubject: () => [useGlobalPromiseDrawer(AnimatedDrawer), null] as const,
+  },
+
+  {
+    name: 'useGlobalModal 函数重载',
+    useSubject: () => [useGlobalModal(AnimatedModal, copyProps), null] as const,
+  },
+  {
+    name: 'useGlobalDrawer 函数重载',
+    useSubject: () => [useGlobalDrawer(AnimatedDrawer, copyProps), null] as const,
+  },
+  {
+    name: 'useGlobalPromiseModal 函数重载',
+    useSubject: () => [useGlobalPromiseModal(AnimatedModal, copyProps), null] as const,
+  },
+  {
+    name: 'useGlobalPromiseDrawer 函数重载',
+    useSubject: () => [useGlobalPromiseDrawer(AnimatedDrawer, copyProps), null] as const,
   },
 ]) {
   await run(`${subject.name}：真实 Ant Design 关闭动画`, () => checkAnimation(subject));
